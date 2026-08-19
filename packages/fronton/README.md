@@ -83,6 +83,40 @@ fetch(`${resolveApiBaseUrl()}/api/users`);
 
 Reads `import.meta.env.VITE_API_BASE_URL`, returning `""` (relative requests) when it's unset — correct for same-origin deployment or the dev-server proxy above. This exists because the obvious alternative, a `process.env` check (the pattern backon's own generated `generate-client` script uses, correctly, since that script runs under Node/Bun), does nothing useful in a browser bundle: `process` isn't defined there, so the check just silently falls through. Only `VITE_`-prefixed variables are ever exposed to client code — Vite drops everything else on purpose, so a backend secret sitting in the same `.env` file never leaks into the browser bundle.
 
+## `compressImages(options?)` and `compressVideos(options?)`
+
+Opt-in — not wired into `create-fronton`'s generated `vite.config.ts` by default, and not installed by default either (see "Peer dependencies" below). Both re-encode media files in the finished output directory in place, keeping the result only if it's smaller than the original — same "never make it worse" contract `frontonCompression`'s `skipIfLargerOrEqual` uses:
+
+```ts
+import { compressImages, compressVideos, frontonCompression, obfuscateTailwind } from "@mednours/fronton";
+
+export default defineConfig({
+  plugins: [react(), tailwindcss(), obfuscateTailwind(), frontonCompression(), compressImages(), compressVideos()],
+});
+```
+
+Both run in `closeBundle` — the last hook Vite/Rollup fire — and walk the real `outDir` on disk, not Rollup's in-memory bundle. That's a deliberate difference from `obfuscateTailwind`'s `generateBundle` approach, and it isn't cosmetic: `public/` is copied to `outDir` by Vite as a step outside Rollup's bundle machinery entirely, so a `generateBundle` hook never sees those files — and a hero video or photo living in `public/` (the common case; nobody `import`s a multi-megabyte video from a component) would silently never get touched by a generateBundle-based version of this. This was caught by actually running a real Vite build against the first version of these two plugins, not by reasoning about it — the first version compressed nothing on a real project and logged no error, because iterating over an empty match set doesn't look like a bug from the inside. Walking `outDir` after everything — Rollup's own output and the `public/` copy — is actually on disk is the only way to reach both.
+
+**`compressImages`** re-encodes `.jpg`/`.jpeg`/`.png`/`.webp` through [`sharp`](https://sharp.pixelplumbing.com/) — `quality` (default `75`) for jpeg/webp, and lossy palette quantization (sharp's pngquant-equivalent) for png, which is where most of a PNG's real size win comes from, not a lossless recompress. This is a fixed-dimension, same-format squeeze — it doesn't generate multiple sizes, `srcset`, or `<picture>` markup with format fallbacks; reach for [`@responsive-image/vite-plugin`](https://www.npmjs.com/package/@responsive-image/vite-plugin) or `vite-imagetools` if you need that. It also can't reach a file small enough to fall under Vite's own `build.assetsInlineLimit` (4 KiB by default) — those get base64-inlined into JS/CSS text before this plugin ever runs, so there's no standalone file left to touch; that's rarely a real photo in practice. Options: `enabled`, `quality`, `extensions` (default `[".jpg", ".jpeg", ".png", ".webp"]`), `cacheDir`.
+
+**`compressVideos`** re-encodes `.mp4` through ffmpeg (H.264/AAC, `+faststart`) via [`fluent-ffmpeg`](https://www.npmjs.com/package/fluent-ffmpeg) + [`ffmpeg-static`](https://www.npmjs.com/package/ffmpeg-static) — a prebuilt ffmpeg binary shipped as the npm package itself, so nothing needs to be separately installed or on `PATH`. Only `.mp4` by default: a `.webm` source is almost always already VP9/AV1, and re-encoding it through libx264 would silently change codec rather than just compress it — add other extensions via `extensions` only once you've confirmed libx264 is the right target. Options: `enabled`, `crf` (default `28` — noticeably smaller than libx264's own default of `23`), `preset` (default `"slow"` — worth spending more encode time than ffmpeg's own `"medium"` default, since the cost is paid once per unique input and cached), `extensions` (default `[".mp4"]`), `cacheDir`.
+
+Both cache their output across builds (default `node_modules/.cache/fronton-media`, keyed by a hash of the file's own bytes plus the active options — same idea as `obfuscateTailwind`'s `salt`, so changing `quality`/`crf`/`preset` correctly busts the cache instead of serving a stale result). Re-encoding — video especially — is real CPU work; without this, every build (including every CI run) would pay that cost again for a file that hasn't changed since last time. Verified against real sharp/ffmpeg output, not mocked: a solid-color PNG shrinks ~92% via palette quantization, and a deliberately high-quality (low-crf) synthetic test clip shrinks measurably through the plugin's default crf 28 — both checked directly, and separately confirmed end-to-end in a real `vite build` against files placed in `public/`.
+
+Neither plugin fails a build if its dependencies are missing — each logs a warning and does nothing, so leaving `sharp` or `fluent-ffmpeg`/`ffmpeg-static` uninstalled is a safe way to keep them present in `vite.config.ts` but effectively off.
+
+## Peer dependencies
+
+`vite` is required. `sharp`, `fluent-ffmpeg`, and `ffmpeg-static` are optional peer dependencies — only needed if you actually use `compressImages`/`compressVideos`:
+
+```
+bun add sharp                       # for compressImages
+bun add fluent-ffmpeg ffmpeg-static # for compressVideos
+bun add -D @types/fluent-ffmpeg     # optional, for types
+```
+
+They're kept out of `dependencies` on purpose: `sharp` and `ffmpeg-static` are large native binaries, and most projects using `obfuscateTailwind`/`frontonCompression`/`backonProxy` have no media to compress at all — there's no reason for `bun install` to pay for either one unless you're actually calling the function that needs it.
+
 ## Requirements
 
 Bun >= 1.3, Vite >= 8 (peer dependency — not bundled, so your project's own Vite is what actually runs).

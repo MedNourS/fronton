@@ -8,3 +8,13 @@ export { frontonCompression } from "./compression/index";
 export type { FrontonCompressionOptions } from "./compression/index";
 export { backonProxy } from "./backon/index";
 export type { BackonProxyOptions } from "./backon/index";
+// compressImages/compressVideos are opt-in, unlike the three above — their
+// dependencies (sharp, fluent-ffmpeg + ffmpeg-static) are large native
+// binaries not every project needs, so create-fronton doesn't wire these
+// into a generated vite.config.ts by default. Add them yourself once the
+// peer dependencies they need are installed — see media/images.ts and
+// media/videos.ts for what each one requires.
+export { compressImages } from "./media/images";
+export type { CompressImagesOptions } from "./media/images";
+export { compressVideos } from "./media/videos";
+export type { CompressVideosOptions } from "./media/videos";

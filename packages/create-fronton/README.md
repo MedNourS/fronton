@@ -46,6 +46,8 @@ Unlike `create-backon` (which asks about framework, database, and deploy target)
 
 None of this is hard-locked into the generated code — it's all just the starting `vite.config.ts`, plain and editable. The opinion is about what you get without asking, not about taking anything away.
 
+Not wired in by default: `@mednours/fronton` also ships `compressImages()` and `compressVideos()` (sharp and ffmpeg-based build-time media compression). They're left out of the generated `vite.config.ts` on purpose — their dependencies are large native binaries most projects have no use for — see [`@mednours/fronton`](../fronton)'s README for how to add either one.
+
 ## Backend detection
 
 If a sibling `backend/`, `server/`, or `api/` folder exists next to where you're scaffolding, and its `package.json` depends on `@mednours/backon`, `create-fronton` wires up the dev-server proxy automatically:
