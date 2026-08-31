@@ -7,7 +7,8 @@
   "scripts": {
     "test": "bun test",
     "typecheck": "bun run --filter '*' typecheck",
-    "build": "bun run --filter '*' build"
+    "build": "bun run --filter '*' build",
+    "release": "bash scripts/release.sh"
   },
   "devDependencies": {
     "@types/bun": "latest",
