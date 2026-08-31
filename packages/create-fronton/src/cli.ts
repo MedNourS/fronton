@@ -1,4 +1,13 @@
-#!/usr/bin/env node
+// No shebang here on purpose — the published bin is the bundled
+// dist/cli.js esbuild produces (see package.json's "build" script), which
+// gets its own "#!/usr/bin/env node" shebang from esbuild's --banner flag.
+// A shebang on this file too made esbuild preserve *this* one as well
+// (esbuild auto-carries a shebang already present in the entry file), so
+// the built dist/cli.js ended up with the shebang twice — Node only strips
+// the first line, so the second "#!/usr/bin/env node" was left behind as
+// literal source and broke on `bun create fronton@latest`/`npx
+// create-fronton` with "Invalid or unexpected token". Fixed by matching
+// create-backon's src/cli.ts, which never had a shebang for this reason.
 import { log, outro } from "@clack/prompts";
 import { generateProject } from "./generate";
 import { logScaffoldStart, promptForAnswers } from "./prompts";
@@ -7,7 +16,7 @@ async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const positional = args.find((arg) => !arg.startsWith("-"));
 
-  const answers = positional ? { projectName: positional } : await promptForAnswers();
+  const answers = await promptForAnswers(positional);
 
   logScaffoldStart(answers.projectName);
 
@@ -18,6 +27,11 @@ async function main(): Promise<void> {
     log.info(`Found a backon backend at ../${backend.name} — dev server proxy wired to port ${backend.port}.`);
   } else {
     log.info("No sibling backon backend found — scaffolded without proxy wiring (see the README to add one later).");
+  }
+  if (answers.nativeTarget === "capacitor") {
+    log.info('Mobile app support added (Capacitor/Android) — see the README\'s "Mobile (Capacitor)" section for next steps.');
+  } else if (answers.nativeTarget === "tauri") {
+    log.info('Tauri support added (Android + desktop) — see the README\'s "Desktop + Android (Tauri)" section for next steps.');
   }
 
   const cdHint = answers.projectName === "." ? "" : `cd ${answers.projectName} && `;

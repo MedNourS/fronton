@@ -3,7 +3,7 @@
 An opinionated frontend toolkit for Bun, published as two packages:
 
 - **[`@mednours/fronton`](packages/fronton)** — Vite plugins and runtime helpers: build-time Tailwind class obfuscation, gzip/brotli compression, and dev-server proxy wiring for a [backon](https://github.com/mednours/backon) backend.
-- **[`create-fronton`](packages/create-fronton)** — a CLI that scaffolds a Vite + React 19 + TypeScript + Tailwind v4 project with all of the above wired in by default, auto-detecting a sibling backon backend if there is one.
+- **[`create-fronton`](packages/create-fronton)** — a CLI that scaffolds a Vite + React 19 + TypeScript + Tailwind v4 project with all of the above wired in by default, auto-detecting a sibling backon backend if there is one, with an optional native app wrapper — Capacitor (Android only) or Tauri (Android + desktop, one Rust crate) — and a matching GitHub Actions CI workflow either way.
 
 ## Quick start
 

@@ -20,7 +20,7 @@ Leave the name off (or use `.` to scaffold into the current directory, same as `
 bunx create-fronton
 ```
 
-Generates:
+Either way, you'll always be asked two questions: **where's this deploying?** (Vercel / Hostinger or another static/shared host / other — not sure yet), since that changes which file gets written, and a **one-line site description**, used to fill in `index.html`'s SEO/social-preview meta tags (leave it blank and a generic placeholder goes in instead — nothing blocks on it):
 
 ```
 my-app/
@@ -28,7 +28,9 @@ my-app/
   tsconfig.json
   index.html
   vite.config.ts
-  vercel.json
+  vercel.json          <- Vercel only
+  public/
+    .htaccess           <- Hostinger (or another static/shared host) only
   .env.example
   src/
     main.tsx
@@ -36,17 +38,68 @@ my-app/
     index.css
 ```
 
-## What's opinionated, and why there's no prompt for it
+Picking "other / not sure yet" skips both — no host-specific file, just a README pointer to build `dist/` and deploy it wherever you land.
 
-Unlike `create-backon` (which asks about framework, database, and deploy target), `create-fronton` doesn't ask much — the entire point is not re-deciding the same handful of things per project:
+`index.html` always gets the full title/description/Open Graph/Twitter card block, not just Vercel/Hostinger-conditional files — checked against six real fronton-adjacent projects, five of which hand-write 13-16 of these tags with no helper library, so it's the one piece of boilerplate worth generating regardless of deploy target. `og:image`/`twitter:image` point at `/og-image.png`, which doesn't exist yet — add a real 1200x630 image at `public/og-image.png` once you have one.
+
+## What's opinionated, and why there's barely a prompt for it
+
+Unlike `create-backon` (which asks about framework, database, and deploy target), `create-fronton` asks about almost nothing else — the entire point is not re-deciding the same handful of things per project:
 
 - **React only**, on Vite. No framework prompt.
 - **Tailwind class obfuscation and gzip/brotli compression are always on** in the generated `vite.config.ts`. Both are one line to disable if you don't want them (`obfuscateTailwind({ enabled: false })`, or remove the `frontonCompression()` line) — see [`@mednours/fronton`](../fronton)'s README for exactly what each one does and its limitations.
-- **Vercel-pinned by default** (`vercel.json` sets `bun install`/`bun run build` as the install/build commands) — matches this toolkit's own default deploy target rather than asking.
 
 None of this is hard-locked into the generated code — it's all just the starting `vite.config.ts`, plain and editable. The opinion is about what you get without asking, not about taking anything away.
 
 Not wired in by default: `@mednours/fronton` also ships `compressImages()` and `compressVideos()` (sharp and ffmpeg-based build-time media compression). They're left out of the generated `vite.config.ts` on purpose — their dependencies are large native binaries most projects have no use for — see [`@mednours/fronton`](../fronton)'s README for how to add either one.
+
+## Native app wrappers (Capacitor / Tauri)
+
+A fourth question — "Add a native app wrapper?" — is always asked too: none (the default), Capacitor, or Tauri. The two aren't offered as a combined "pick several" choice on purpose — see `templates/mobile.ts` and `templates/tauri.ts`'s own header comments for why each is scoped the way it is, and pick whichever fits: Capacitor if you only need Android and want the smaller, JS-only footprint; Tauri if you want desktop too (macOS/Linux/Windows) from the same codebase, and don't mind Rust being part of the project.
+
+### Capacitor (Android only)
+
+```
+my-app/
+  capacitor.config.ts
+  .github/
+    workflows/
+      mobile.yml
+```
+
+plus a relative `base: "./"` in `vite.config.ts` and safe-area CSS in `src/index.css` (a Capacitor WebView loads the built app from a `file://` origin and draws edge-to-edge under the status bar/gesture nav by default — both are inert in a normal browser tab), `@capacitor/core`/`@capacitor/android`/`@capacitor/cli` in `package.json`, and `cap:add:android`/`cap:sync`/`cap:open:android` scripts.
+
+What it deliberately doesn't do: write a real `android/` directory to disk. That step needs network access and `@capacitor/android` already resolved, so rather than risk scaffolding failing for reasons that have nothing to do with writing files, it's a documented `bun run cap:add:android` you run once, when you're ready. `.github/workflows/mobile.yml` doesn't wait on that either — it runs `cap add android` itself if the directory isn't already committed, builds a debug APK, and uploads it as a workflow artifact, so a brand-new scaffold gets a working CI build on its first push.
+
+Two things worth doing before this is a real app rather than a placeholder: swap `capacitor.config.ts`'s `appId` away from the `com.example.*` placeholder (Android treats it as the app's permanent identity, not something safe to change after the fact), and add real signing once you need a release build — the CI workflow only produces an unsigned debug APK. iOS isn't wired in yet; that needs a Mac to build, which this template's CI doesn't have.
+
+### Tauri (Android + desktop, one codebase)
+
+```
+my-app/
+  src-tauri/
+    Cargo.toml
+    build.rs
+    src/
+      main.rs
+      lib.rs
+    tauri.conf.json
+    capabilities/
+      default.json
+    icons/
+      icon.png
+  .github/
+    workflows/
+      tauri.yml
+```
+
+`src-tauri/` is a real Rust crate — one `run()` in `src/lib.rs`, shared by both the desktop build and the Android build via a `#[cfg_attr(mobile, tauri::mobile_entry_point)]` attribute, which is the actual "one codebase" difference from Capacitor's mobile-only wrapper. `vite.config.ts` also gets Tauri's own requirements: a fixed dev-server port (1420), `clearScreen: false`, `src-tauri/` excluded from Vite's file watcher, and `TAURI_DEV_HOST` support for testing on a physical Android device — merged with the backon dev-proxy config when one applies, not replacing it. `@tauri-apps/api`, `@tauri-apps/plugin-opener`, and `@tauri-apps/cli` get added to `package.json`, plus a `tauri` script.
+
+`icons/icon.png` is the one binary file in an otherwise pure-text scaffold — a solid-color placeholder, but a real, valid PNG, because `tauri::generate_context!()` (a compile-time macro) requires an actual icon file on disk just to `cargo check`, independent of whatever `tauri.conf.json`'s `bundle.icon` says. Swap it with `bun run tauri icon /path/to/art.png` once you have real artwork.
+
+Same "don't shell out during scaffold" discipline as Capacitor: nothing here runs `cargo` or `tauri android init`, so `src-tauri/gen/android` isn't written to disk yet either. `.github/workflows/tauri.yml` builds desktop bundles for macOS (Intel + Apple Silicon), Linux, and Windows, plus a debug Android APK — both jobs generate what they need fresh in CI if it isn't committed, so a brand-new scaffold gets a working CI build on its first push, same as Capacitor's.
+
+Requires Rust locally for `bun run tauri dev`/`build` (see [rust-lang.org/tools/install](https://www.rust-lang.org/tools/install)); Android additionally needs the Android SDK/NDK (see [Tauri's prerequisites guide](https://v2.tauri.app/start/prerequisites/#configure-for-mobile-targets)) — CI needs none of this set up locally first. Two things worth doing before this is a real app: swap `tauri.conf.json`'s `identifier` away from the `com.example.*` placeholder (same permanent-identity caveat as Capacitor's `appId`), and add code signing before a release build — the CI workflow only produces unsigned/debug output.
 
 ## Backend detection
 

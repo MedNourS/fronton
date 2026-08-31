@@ -5,6 +5,7 @@ import {
   renderAppTsx,
   renderEnvExample,
   renderGitignore,
+  renderHtaccess,
   renderIndexCss,
   renderIndexHtml,
   renderMainTsx,
@@ -14,12 +15,64 @@ import {
   renderVercelJson,
   renderViteConfig,
 } from "./templates/base";
+import { renderCapacitorConfig, renderMobileWorkflow } from "./templates/mobile";
+import {
+  ICON_PNG_BASE64,
+  renderBuildRs,
+  renderCapabilitiesDefault,
+  renderCargoToml,
+  renderLibRs,
+  renderMainRs,
+  renderTauriConfig,
+  renderTauriWorkflow,
+} from "./templates/tauri";
+
+/**
+ * "vercel" is the default and the only target that gets its own config file
+ * today — "hostinger" (shared/Apache-style static hosting) gets a
+ * public/.htaccess with an SPA fallback rewrite instead of vercel.json,
+ * since there's no zero-config auto-detection to lean on there. "other"
+ * skips host-specific files entirely; the README just says "build dist/ and
+ * deploy it wherever". Optional, defaulting to "vercel" wherever it's read,
+ * so any existing caller building an Answers object without this field
+ * (tests, an external embedder) keeps today's behavior unchanged.
+ */
+export type DeployTarget = "vercel" | "hostinger" | "other";
+
+/**
+ * Which native-app wrapper (if any) to scaffold — mutually exclusive,
+ * picked at scaffold time same as deployTarget.
+ *
+ * - "none" (default): the plain web project, nothing else.
+ * - "capacitor": Android only, via a WebView wrapper around the built web
+ *   app. See templates/mobile.ts for exactly what this generates.
+ * - "tauri": Android *and* desktop (macOS/Linux/Windows), from one Rust
+ *   crate — the "one codebase for both" option. Needs Rust installed
+ *   locally; Android additionally needs the Android SDK/NDK. See
+ *   templates/tauri.ts.
+ *
+ * Neither wrapper is offered alongside a third "just build everything"
+ * option on purpose — see the two modules' own header comments for why
+ * each is scoped the way it is; a project that outgrows one can still add
+ * the other by hand later, this just isn't something create-fronton
+ * offers as a single combined choice.
+ */
+export type NativeTarget = "none" | "capacitor" | "tauri";
 
 export interface Answers {
   projectName: string;
+  deployTarget?: DeployTarget;
+  /** Falls back to `"<projectName> — built with fronton."` when omitted or blank. */
+  siteDescription?: string;
+  /**
+   * Opt-in native-app scaffolding. Optional and defaults to "none", so any
+   * existing caller building an Answers object without it (tests, an
+   * external embedder) keeps today's behavior unchanged.
+   */
+  nativeTarget?: NativeTarget;
 }
 
-async function write(path: string, contents: string): Promise<void> {
+async function write(path: string, contents: string | Buffer): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
   await writeFile(path, contents);
 }
@@ -86,24 +139,54 @@ export interface GenerateResult {
 export async function generateProject(answers: Answers, cwd: string = process.cwd()): Promise<GenerateResult> {
   const root = answers.projectName === "." ? cwd : join(cwd, answers.projectName);
   const packageName = answers.projectName === "." ? basename(root) || "app" : answers.projectName;
+  const deployTarget = answers.deployTarget ?? "vercel";
+  const description = answers.siteDescription?.trim() || `${packageName} — built with fronton.`;
+  const nativeTarget = answers.nativeTarget ?? "none";
 
   await ensureSafeToWrite(root);
 
   const backend = await detectBackonBackend(root);
 
-  const files: Array<[string, string]> = [
-    [join(root, "package.json"), renderPackageJson(packageName)],
-    [join(root, "tsconfig.json"), renderTsconfig()],
-    [join(root, "index.html"), renderIndexHtml(packageName)],
-    [join(root, "vite.config.ts"), renderViteConfig(backend)],
-    [join(root, "vercel.json"), renderVercelJson()],
-    [join(root, ".gitignore"), renderGitignore()],
+  const files: Array<[string, string | Buffer]> = [
+    [join(root, "package.json"), renderPackageJson(packageName, nativeTarget)],
+    [join(root, "tsconfig.json"), renderTsconfig(nativeTarget)],
+    [join(root, "index.html"), renderIndexHtml(packageName, description)],
+    [join(root, "vite.config.ts"), renderViteConfig(backend, nativeTarget)],
+    [join(root, ".gitignore"), renderGitignore(deployTarget, nativeTarget)],
     [join(root, ".env.example"), renderEnvExample(backend)],
     [join(root, "src/main.tsx"), renderMainTsx()],
     [join(root, "src/App.tsx"), renderAppTsx(backend)],
-    [join(root, "src/index.css"), renderIndexCss()],
-    [join(root, "README.md"), renderReadme(packageName, backend)],
+    [join(root, "src/index.css"), renderIndexCss(nativeTarget)],
+    [join(root, "README.md"), renderReadme(packageName, backend, deployTarget, nativeTarget)],
   ];
+
+  if (deployTarget === "vercel") {
+    files.push([join(root, "vercel.json"), renderVercelJson()]);
+  } else if (deployTarget === "hostinger") {
+    // Lives in public/ so Vite copies it to dist/ verbatim on build — same
+    // "files Vite copies straight through, untouched by Rollup" mechanism
+    // documented at length over in @mednours/fronton's compressImages()/
+    // compressVideos() (see that package's media/images.ts) — Apache-style
+    // static hosts like Hostinger need this file sitting right next to the
+    // built index.html, not bundled into anything.
+    files.push([join(root, "public/.htaccess"), renderHtaccess()]);
+  }
+
+  if (nativeTarget === "capacitor") {
+    files.push([join(root, "capacitor.config.ts"), renderCapacitorConfig(packageName)]);
+    files.push([join(root, ".github/workflows/mobile.yml"), renderMobileWorkflow()]);
+  } else if (nativeTarget === "tauri") {
+    files.push([join(root, "src-tauri/Cargo.toml"), renderCargoToml(packageName)]);
+    files.push([join(root, "src-tauri/build.rs"), renderBuildRs()]);
+    files.push([join(root, "src-tauri/src/main.rs"), renderMainRs(packageName)]);
+    files.push([join(root, "src-tauri/src/lib.rs"), renderLibRs()]);
+    files.push([join(root, "src-tauri/tauri.conf.json"), renderTauriConfig(packageName)]);
+    files.push([join(root, "src-tauri/capabilities/default.json"), renderCapabilitiesDefault()]);
+    // The one binary file in an otherwise pure-string-template scaffold —
+    // see templates/tauri.ts's header comment for why it has to be real.
+    files.push([join(root, "src-tauri/icons/icon.png"), Buffer.from(ICON_PNG_BASE64, "base64")]);
+    files.push([join(root, ".github/workflows/tauri.yml"), renderTauriWorkflow()]);
+  }
 
   const filesWritten: string[] = [];
   for (const [path, contents] of files) {

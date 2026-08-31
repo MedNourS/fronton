@@ -1,6 +1,7 @@
 import type { BackonBackend } from "../backon-detect";
+import type { DeployTarget, NativeTarget } from "../generate";
 
-export function renderPackageJson(name: string): string {
+export function renderPackageJson(name: string, nativeTarget: NativeTarget = "none"): string {
   const pkg = {
     name,
     private: true,
@@ -11,12 +12,24 @@ export function renderPackageJson(name: string): string {
       build: "vite build",
       preview: "vite preview",
       typecheck: "tsc --noEmit",
+      ...(nativeTarget === "capacitor"
+        ? {
+            "cap:add:android": "cap add android",
+            "cap:sync": "cap sync android",
+            "cap:open:android": "cap open android",
+          }
+        : {}),
+      ...(nativeTarget === "tauri" ? { tauri: "tauri" } : {}),
     },
     dependencies: {
-      "@mednours/fronton": "^0.1.0",
+      "@mednours/fronton": "^0.2.0",
       clsx: "^2.1.1",
       react: "^19.2.8",
       "react-dom": "^19.2.8",
+      ...(nativeTarget === "capacitor" ? { "@capacitor/core": "^8.5.0" } : {}),
+      ...(nativeTarget === "tauri"
+        ? { "@tauri-apps/api": "^2.11.1", "@tauri-apps/plugin-opener": "^2.5.5" }
+        : {}),
     },
     devDependencies: {
       "@tailwindcss/vite": "^4.3.3",
@@ -27,12 +40,19 @@ export function renderPackageJson(name: string): string {
       tailwindcss: "^4.3.3",
       typescript: "^7.0.2",
       vite: "^8.2.1",
+      ...(nativeTarget === "capacitor" ? { "@capacitor/android": "^8.5.0", "@capacitor/cli": "^8.5.0" } : {}),
+      ...(nativeTarget === "tauri" ? { "@tauri-apps/cli": "^2.11.4" } : {}),
     },
   };
   return `${JSON.stringify(pkg, null, 2)}\n`;
 }
 
-export function renderTsconfig(): string {
+export function renderTsconfig(nativeTarget: NativeTarget = "none"): string {
+  // Tauri's own project files (src-tauri/, tauri.conf.json) are a separate
+  // Cargo crate tsc has no business touching — nothing to add here for it.
+  // Capacitor's config file is plain TypeScript that imports a type from
+  // @capacitor/cli, so it does need to be in tsc's scope.
+  const mobileInclude = nativeTarget === "capacitor" ? ', "capacitor.config.ts"' : "";
   return `{
   "compilerOptions": {
     "target": "ES2022",
@@ -49,18 +69,54 @@ export function renderTsconfig(): string {
     "jsx": "react-jsx",
     "strict": true
   },
-  "include": ["src", "vite.config.ts"]
+  "include": ["src", "vite.config.ts"${mobileInclude}]
 }
 `;
 }
 
-export function renderIndexHtml(projectName: string): string {
+// text()'s value can contain a raw `"` or `<` — escape it before it lands
+// inside an HTML attribute, otherwise a description like `A "modern" site`
+// breaks the tag it's sitting in instead of just rendering oddly.
+function escapeHtmlAttr(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+// Every real fronton-adjacent project ends up hand-writing this exact block
+// (13-16 og:/twitter: tags, checked across six real projects, five of which
+// have it and none of which use a helper library like react-helmet) — so it
+// starts here instead of getting bolted on per-project later. og:url and
+// twitter:site are deliberately left out: neither the deploy domain nor a
+// Twitter handle is known at scaffold time, and a wrong guess is worse than
+// an absent tag. og:image points at a path that doesn't exist yet on
+// purpose — same "placeholder to fill in" pattern as public/.htaccess for
+// Hostinger — rather than silently omitting the tag and leaving the social
+// preview blank with no reminder that it's missing.
+export function renderIndexHtml(projectName: string, description: string): string {
+  const title = escapeHtmlAttr(projectName);
+  const desc = escapeHtmlAttr(description);
   return `<!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>${projectName}</title>
+    <title>${title}</title>
+    <meta name="description" content="${desc}" />
+
+    <!-- Open Graph / Twitter card — replace og:image once you have a real
+         1200x630 image at public/og-image.png (Vite copies public/ into
+         dist/ untouched, so the path below just works once the file exists). -->
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="${title}" />
+    <meta property="og:description" content="${desc}" />
+    <meta property="og:image" content="/og-image.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="${title}" />
+    <meta name="twitter:description" content="${desc}" />
+    <meta name="twitter:image" content="/og-image.png" />
   </head>
   <body>
     <div id="root"></div>
@@ -76,22 +132,58 @@ export function renderIndexHtml(projectName: string): string {
 // directly (obfuscateTailwind({ enabled: false }) or removing the
 // frontonCompression() line) — there's no separate config flag for it,
 // on purpose: this file *is* the config.
-export function renderViteConfig(backend: BackonBackend | undefined): string {
+export function renderViteConfig(backend: BackonBackend | undefined, nativeTarget: NativeTarget = "none"): string {
   const backonImport = backend ? ", backonProxy" : "";
-  const server = backend
-    ? `
-  server: {
-    proxy: backonProxy("http://localhost:${backend.port}"),
-  },`
-    : "";
+
+  // Capacitor's WebView loads the built app from a file:// origin, not
+  // from a web server root — Vite's default root-absolute asset URLs
+  // (/assets/...) resolve against file:// and 404 there, even though
+  // they're exactly what a normal web deployment needs. A relative base
+  // works in both places, so it's safe to leave on for a web deploy too —
+  // just know that if this project later adds client-side routing, the
+  // router needs its own basename handling, same as any relative Vite
+  // base does. Tauri doesn't need this: it serves the built app through a
+  // custom protocol, not raw file://, so root-absolute asset URLs resolve
+  // fine there without it.
+  const base = nativeTarget === "capacitor" ? `\n  base: "./",` : "";
+
+  // Tauri expects a fixed, predictable dev server (tauri.conf.json's
+  // devUrl points at it) and needs Vite to leave `src-tauri/` alone so its
+  // own file watcher doesn't trigger endless rebuild loops when `cargo`
+  // writes into target/. TAURI_DEV_HOST supports live-reloading on a
+  // physical Android device during `tauri android dev` — unset in normal
+  // desktop dev, where it's a no-op. Matches the official Tauri + React +
+  // TS template's vite.config.ts (verified against the current template
+  // in tauri-apps/create-tauri-app) so `tauri dev`/`tauri android dev`
+  // behave exactly as their own docs describe.
+  const tauriPreamble =
+    nativeTarget === "tauri"
+      ? `\n// @ts-expect-error type error without @types/node package\nimport process from "node:process";\nconst host = process.env.TAURI_DEV_HOST;\n`
+      : "";
+
+  const serverProps: string[] = [];
+  if (nativeTarget === "tauri") {
+    serverProps.push(
+      "    port: 1420",
+      "    strictPort: true",
+      "    host: host || false",
+      "    hmr: host ? { protocol: \"ws\", host, port: 1421 } : undefined",
+      "    watch: { ignored: [\"**/src-tauri/**\"] }"
+    );
+  }
+  if (backend) {
+    serverProps.push(`    proxy: backonProxy("http://localhost:${backend.port}")`);
+  }
+  const server = serverProps.length > 0 ? `\n  server: {\n${serverProps.join(",\n")},\n  },` : "";
+  const clearScreen = nativeTarget === "tauri" ? "\n  clearScreen: false," : "";
 
   return `import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import { frontonCompression, obfuscateTailwind${backonImport} } from "@mednours/fronton";
-
+${tauriPreamble}
 export default defineConfig({
-  plugins: [react(), tailwindcss(), obfuscateTailwind(), frontonCompression()],${server}
+  plugins: [react(), tailwindcss(), obfuscateTailwind(), frontonCompression()],${base}${clearScreen}${server}
 });
 `;
 }
@@ -109,13 +201,61 @@ export function renderVercelJson(): string {
 `;
 }
 
-export function renderGitignore(): string {
+export function renderGitignore(deployTarget: DeployTarget = "vercel", nativeTarget: NativeTarget = "none"): string {
+  const vercelLine = deployTarget === "vercel" ? "\n.vercel" : "";
+  // android/ itself is meant to be committed, same as any real Capacitor
+  // project — it's where a custom native plugin would eventually live, not
+  // just disposable build output — so only the machine-specific/generated
+  // parts of it are excluded here.
+  const capacitorLines =
+    nativeTarget === "capacitor"
+      ? `
+android/app/build/
+android/build/
+android/.gradle/
+android/local.properties
+android/captures/
+android/.cxx/`
+      : "";
+  // Same "the generated native project is committed, only its build
+  // output isn't" convention as Capacitor's android/ above — matches
+  // create-tauri-app's own src-tauri/.gitignore (/target, /gen/schemas)
+  // plus the Android-specific build output src-tauri/gen/android picks up
+  // once `tauri android init` has run.
+  const tauriLines =
+    nativeTarget === "tauri"
+      ? `
+src-tauri/target/
+src-tauri/gen/schemas/
+src-tauri/gen/android/app/build/
+src-tauri/gen/android/build/
+src-tauri/gen/android/.gradle/
+src-tauri/gen/android/local.properties
+src-tauri/gen/android/captures/
+src-tauri/gen/android/.cxx/`
+      : "";
   return `node_modules/
 dist/
 *.log
 .env
-.env.local
-.vercel
+.env.local${vercelLine}${capacitorLines}${tauriLines}
+`;
+}
+
+// Apache-style shared hosts (Hostinger and similar) serve dist/ as static
+// files with no SPA-aware routing of their own — without this, refreshing
+// any route but "/" 404s, because the server looks for a matching file
+// instead of falling back to index.html. Placed in public/ so Vite copies
+// it to dist/ untouched; there's no equivalent needed for Vercel (it
+// already falls back to index.html for a Vite/SPA output by default).
+export function renderHtaccess(): string {
+  return `<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteBase /
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteRule ^ index.html [L]
+</IfModule>
 `;
 }
 
@@ -168,12 +308,18 @@ export function App() {
   const [status, setStatus] = useState<"checking" | "up" | "down">("checking");
 
   useEffect(() => {
-    // Any response at all — even a 404, since no route is guaranteed to
-    // exist at "/" yet — proves the proxy actually reaches the backend
-    // process. Only a network-level failure (nothing listening, CORS
-    // blocked) means "down".
+    // A resolved fetch() alone doesn't prove the backend answered: when
+    // Vite's dev-server proxy can't reach the target at all (nothing
+    // listening — ECONNREFUSED), it doesn't let the request fail at the
+    // network level, it answers the browser itself with a synthetic 502,
+    // same as any other HTTP response fetch() would resolve on. So "up"
+    // has to mean "the response wasn't Vite's own proxy-failure 502" —
+    // a real 404 from the backend for an unmatched route (no route is
+    // guaranteed to exist at "/" yet) still counts as "up", since it
+    // proves the proxy actually reached the backend process; only that
+    // one specific status means the proxy itself gave up.
     fetch(\`\${resolveApiBaseUrl()}/api\`)
-      .then(() => setStatus("up"))
+      .then((res) => setStatus(res.status === 502 ? "down" : "up"))
       .catch(() => setStatus("down"));
   }, []);
 
@@ -230,12 +376,166 @@ export function App() {
 `;
 }
 
-export function renderIndexCss(): string {
-  return `@import "tailwindcss";
+export function renderIndexCss(nativeTarget: NativeTarget = "none"): string {
+  // Both native targets are Android WebViews under the hood (Capacitor
+  // always; Tauri on Android specifically — its desktop windows don't
+  // need this) and both draw edge-to-edge by default, so without this,
+  // content can sit under the status bar / gesture nav bar.
+  // env(safe-area-inset-*) resolves to 0px outside a context that defines
+  // it, so this is inert (not just harmless — literally a no-op) in a
+  // normal browser tab or a Tauri desktop window, no @supports guard
+  // needed.
+  const safeArea =
+    nativeTarget !== "none"
+      ? `
+
+:root {
+  color-scheme: light dark;
+}
+
+body {
+  margin: 0;
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+  overscroll-behavior: none;
+}`
+      : "";
+
+  return `@import "tailwindcss";${safeArea}
 `;
 }
 
-export function renderReadme(projectName: string, backend: BackonBackend | undefined): string {
+function renderDeploySection(deployTarget: DeployTarget): string {
+  if (deployTarget === "hostinger") {
+    return `## Deploying
+
+Build locally and upload the output — Hostinger (and similar shared/Apache-style hosts) doesn't
+auto-detect a Vite build the way Vercel does:
+
+\`\`\`
+bun run build
+\`\`\`
+
+Upload the contents of \`dist/\` (not the folder itself) to your domain's \`public_html\` via
+Hostinger's File Manager or FTP. \`public/.htaccess\` is already included and gets copied into
+\`dist/\` on build — it rewrites unmatched routes back to \`index.html\`, which client-side routing
+needs on Apache (without it, refreshing anything but \`/\` 404s).
+`;
+  }
+
+  if (deployTarget === "other") {
+    return `## Deploying
+
+No specific host was picked at scaffold time. Build with:
+
+\`\`\`
+bun run build
+\`\`\`
+
+then deploy the contents of \`dist/\` to whatever static host you land on (Netlify, Cloudflare
+Pages, GitHub Pages, S3 + a CDN, your own server, ...). If it's an Apache-style host with
+client-side routing, you'll want an SPA fallback rule (see the \`.htaccess\` create-fronton adds
+for Hostinger, as a starting point) — most other platforms handle this automatically.
+`;
+  }
+
+  return `## Deploying
+
+\`vercel.json\` pins \`bun install\`/\`bun run build\` as the install/build commands — connect the repo
+at [vercel.com/new](https://vercel.com/new) or run \`vercel deploy\`; Vite's static output needs
+nothing else.
+`;
+}
+
+// Only rendered when a native target was picked. Deliberately doesn't
+// promise a finished app — the config/CI files are real and generated,
+// but the native project on disk (android/, or src-tauri/gen/android) is
+// a separate, explicit step (see templates/mobile.ts and templates/
+// tauri.ts's own header comments for why create-fronton doesn't shell out
+// to generate it during scaffolding itself).
+function renderNativeSection(nativeTarget: NativeTarget): string {
+  if (nativeTarget === "capacitor") {
+    return `
+## Mobile (Capacitor)
+
+This project was scaffolded with mobile app support — \`capacitor.config.ts\` and
+\`.github/workflows/mobile.yml\` are already in place, but the native \`android/\` project isn't
+generated on disk yet (that step needs network access and \`@capacitor/android\` resolved, so it's
+left as an explicit step rather than run automatically during scaffolding):
+
+\`\`\`
+bun install
+bun run cap:add:android   # generates android/ from capacitor.config.ts
+bun run build
+bun run cap:sync          # copies dist/ into the native project
+bun run cap:open:android  # opens it in Android Studio, if installed
+\`\`\`
+
+\`.github/workflows/mobile.yml\` builds a debug APK on every push/PR and uploads it as a workflow
+artifact — it works even before you've run \`cap:add:android\` locally, since it generates the
+native project fresh in CI if \`android/\` isn't committed yet.
+
+Two things to do before this is a real app rather than a placeholder: change \`appId\` in
+\`capacitor.config.ts\` away from the \`com.example.*\` placeholder (Android — and the Play Store, if
+it ever ships there — treats this as the app's permanent identity, not something safe to change
+after the fact), and add real signing once you need a release build — the CI workflow only
+produces an unsigned debug APK.
+
+iOS isn't wired in yet — Capacitor supports it, but building it needs a Mac, which this template's
+CI doesn't have.
+`;
+  }
+
+  if (nativeTarget === "tauri") {
+    return `
+## Desktop + Android (Tauri)
+
+This project was scaffolded with Tauri support — one Rust crate (\`src-tauri/\`) that serves both a
+native desktop app and an Android app from the same \`run()\` (see \`src-tauri/src/lib.rs\`), unlike
+Capacitor's mobile-only, WebView-wrapper approach. Requires Rust — see
+[rust-lang.org/tools/install](https://www.rust-lang.org/tools/install) — everything else is already
+wired up:
+
+\`\`\`
+bun install
+bun run tauri dev      # desktop app, with hot reload
+bun run tauri build    # desktop installer/bundle for your current OS
+\`\`\`
+
+Android needs a one-time local setup Tauri can't skip — the Android SDK, NDK, and \`ANDROID_HOME\`/
+\`NDK_HOME\` env vars (see
+[Tauri's prerequisites guide](https://v2.tauri.app/start/prerequisites/#configure-for-mobile-targets));
+once that's done:
+
+\`\`\`
+bun run tauri android init    # generates src-tauri/gen/android, one time
+bun run tauri android dev     # live-reloading dev build on a device/emulator
+bun run tauri android build --apk --debug
+\`\`\`
+
+\`.github/workflows/tauri.yml\` builds desktop bundles for macOS (Intel + Apple Silicon), Linux, and
+Windows, plus a debug Android APK, on every push/PR — the Android job generates
+\`src-tauri/gen/android\` fresh in CI if it isn't committed yet, same as the desktop jobs need no
+local setup at all.
+
+Two things to do before this is a real app rather than a placeholder: change \`identifier\` in
+\`src-tauri/tauri.conf.json\` away from the \`com.example.*\` placeholder (same permanent-identity
+caveat as Capacitor's \`appId\`), and swap \`src-tauri/icons/icon.png\` — a solid-color placeholder
+right now, just enough for the project to compile — for a real icon with \`bun run tauri icon
+/path/to/art.png\`. Release builds also need code signing, which this template doesn't set up (see
+[Tauri's distribution docs](https://v2.tauri.app/distribute/)).
+`;
+  }
+
+  return "";
+}
+
+export function renderReadme(
+  projectName: string,
+  backend: BackonBackend | undefined,
+  deployTarget: DeployTarget = "vercel",
+  nativeTarget: NativeTarget = "none"
+): string {
   const backendSection = backend
     ? `## Backend
 
@@ -290,6 +590,10 @@ bun run dev
 - **Gzip + Brotli compression** (\`frontonCompression()\`) — both algorithms, every production build,
   running after obfuscation so the compressed files reflect the hashed output. Skips tiny files
   (under 1 KiB by default) where compressing doesn't pay for itself.
+- **SEO / social preview meta tags** (\`index.html\`) — title, description, and the full Open Graph +
+  Twitter card block, prefilled from the project name and the description given at scaffold time.
+  Add a real \`public/og-image.png\` (1200x630) when you have one; \`og:image\`/\`twitter:image\` already
+  point at it. \`og:url\` and a Twitter handle are left out on purpose — neither is known yet.
 
 \`@mednours/fronton\` (the root import, used in \`vite.config.ts\`) and \`@mednours/fronton/client\`
 (used in application code, like \`src/App.tsx\`) are separate entry points on purpose — the root one
@@ -297,12 +601,8 @@ pulls in Node-only build tooling that has no business in a browser bundle, so an
 called from your components (right now, just \`resolveApiBaseUrl()\`) is kept on the \`/client\` path
 instead, with nothing else attached to it.
 ${backendSection}
-## Deploying
-
-\`vercel.json\` pins \`bun install\`/\`bun run build\` as the install/build commands — connect the repo
-at [vercel.com/new](https://vercel.com/new) or run \`vercel deploy\`; Vite's static output needs
-nothing else.
-
+${renderNativeSection(nativeTarget)}
+${renderDeploySection(deployTarget)}
 ## Requirements
 
 Bun >= 1.3.

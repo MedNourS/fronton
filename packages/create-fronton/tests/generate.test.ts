@@ -48,6 +48,38 @@ describe("generateProject", () => {
 
     const readme = await readFile(join(root, "README.md"), "utf-8");
     expect(readme).toContain("No backon backend was detected");
+
+    const indexHtml = await readFile(join(root, "index.html"), "utf-8");
+    expect(indexHtml).toContain("<title>my-app</title>");
+    expect(indexHtml).toContain('<meta name="description" content="my-app — built with fronton." />');
+    expect(indexHtml).toContain('<meta property="og:title" content="my-app" />');
+    expect(indexHtml).toContain('<meta property="og:image" content="/og-image.png" />');
+    expect(indexHtml).toContain('<meta name="twitter:card" content="summary_large_image" />');
+  });
+
+  it("uses a given site description for the meta tags, and escapes it", async () => {
+    const cwd = await makeTmpDir();
+    const { root } = await generateProject(
+      { projectName: "my-app", siteDescription: 'A "modern" site & more' },
+      cwd
+    );
+
+    const indexHtml = await readFile(join(root, "index.html"), "utf-8");
+    expect(indexHtml).toContain(
+      '<meta name="description" content="A &quot;modern&quot; site &amp; more" />'
+    );
+    expect(indexHtml).toContain(
+      '<meta property="og:description" content="A &quot;modern&quot; site &amp; more" />'
+    );
+    expect(indexHtml).not.toContain("built with fronton");
+  });
+
+  it("falls back to the default description when siteDescription is blank", async () => {
+    const cwd = await makeTmpDir();
+    const { root } = await generateProject({ projectName: "my-app", siteDescription: "   " }, cwd);
+
+    const indexHtml = await readFile(join(root, "index.html"), "utf-8");
+    expect(indexHtml).toContain('content="my-app — built with fronton."');
   });
 
   it("wires the dev-server proxy and backend-aware App.tsx when a sibling backon backend is found", async () => {
@@ -72,6 +104,15 @@ describe("generateProject", () => {
     const app = await readFile(join(root, "src/App.tsx"), "utf-8");
     expect(app).toContain("resolveApiBaseUrl");
     expect(app).toContain("../backend");
+    // Locks in the real fix: a resolved fetch() isn't proof the backend
+    // answered — Vite's dev-server proxy resolves with its own synthetic
+    // 502 (not a network-level rejection) when the target is unreachable,
+    // confirmed against a real Vite dev server pointed at both a live and
+    // a killed backend (curl showed a real 404 passing through untouched,
+    // and a genuine ECONNREFUSED coming back as 502). Only that status
+    // means "down" — a real 404 from the backend still counts as "up".
+    expect(app).toContain('res.status === 502 ? "down" : "up"');
+    expect(app).not.toContain('.then(() => setStatus("up"))');
 
     const envExample = await readFile(join(root, ".env.example"), "utf-8");
     expect(envExample).toContain("../backend");
@@ -104,5 +145,53 @@ describe("generateProject", () => {
     await writeFile(join(cwd, "existing.txt"), "don't clobber me");
 
     await expect(generateProject({ projectName: "." }, cwd)).rejects.toThrow(/already has files/);
+  });
+
+  it("defaults to Vercel when deployTarget is omitted — vercel.json, no .htaccess", async () => {
+    const cwd = await makeTmpDir();
+    const { root, filesWritten } = await generateProject({ projectName: "my-app" }, cwd);
+
+    expect(filesWritten.length).toBe(11);
+    expect(filesWritten).toContain(join(root, "vercel.json"));
+    expect(filesWritten).not.toContain(join(root, "public/.htaccess"));
+
+    const gitignore = await readFile(join(root, ".gitignore"), "utf-8");
+    expect(gitignore).toContain(".vercel");
+
+    const readme = await readFile(join(root, "README.md"), "utf-8");
+    expect(readme).toContain("vercel.json");
+    expect(readme).toContain("vercel.com/new");
+  });
+
+  it("writes public/.htaccess instead of vercel.json for Hostinger", async () => {
+    const cwd = await makeTmpDir();
+    const { root, filesWritten } = await generateProject({ projectName: "my-app", deployTarget: "hostinger" }, cwd);
+
+    expect(filesWritten.length).toBe(11);
+    expect(filesWritten).toContain(join(root, "public/.htaccess"));
+    expect(filesWritten).not.toContain(join(root, "vercel.json"));
+
+    const htaccess = await readFile(join(root, "public/.htaccess"), "utf-8");
+    expect(htaccess).toContain("RewriteEngine On");
+    expect(htaccess).toContain("index.html");
+
+    const gitignore = await readFile(join(root, ".gitignore"), "utf-8");
+    expect(gitignore).not.toContain(".vercel");
+
+    const readme = await readFile(join(root, "README.md"), "utf-8");
+    expect(readme).toContain("Hostinger");
+    expect(readme).toContain("public_html");
+  });
+
+  it("skips both vercel.json and .htaccess when deployTarget is other", async () => {
+    const cwd = await makeTmpDir();
+    const { root, filesWritten } = await generateProject({ projectName: "my-app", deployTarget: "other" }, cwd);
+
+    expect(filesWritten.length).toBe(10);
+    expect(filesWritten).not.toContain(join(root, "vercel.json"));
+    expect(filesWritten).not.toContain(join(root, "public/.htaccess"));
+
+    const readme = await readFile(join(root, "README.md"), "utf-8");
+    expect(readme).toContain("No specific host was picked");
   });
 });
