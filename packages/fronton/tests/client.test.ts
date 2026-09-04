@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { lazyDomAnimation, lazyDomMax, resolveApiBaseUrl } from "../src/client";
+import { resolveApiBaseUrl } from "../src/client";
 
 describe("resolveApiBaseUrl", () => {
   it("returns a string without throwing, even with no VITE_API_BASE_URL set", () => {
@@ -12,34 +12,21 @@ describe("resolveApiBaseUrl", () => {
   });
 });
 
-// These exercise the real dynamic import against the real "motion" package
-// (a devDependency here) — proof the wrapper modules (./motion/dom-animation,
-// ./motion/dom-max) actually resolve to the real feature bundles, not just
-// that the function signatures compile. What this suite can't verify —
-// real Rollup/esbuild chunk-splitting — was checked separately by building
-// this package for real (esbuild --splitting) and feeding its actual
-// dist/client.js output into a real downstream Vite build; see the doc
-// comment on lazyDomAnimation in client.ts for those numbers.
-describe("lazyDomAnimation / lazyDomMax", () => {
-  it("resolves to the real domAnimation feature bundle", async () => {
-    const bundle = await lazyDomAnimation();
-    expect(bundle).toHaveProperty("renderer");
-    expect(bundle).toHaveProperty("animation");
-    // domAnimation deliberately excludes layout/drag — domMax's superset.
-    expect(bundle).not.toHaveProperty("layout");
-    expect(bundle).not.toHaveProperty("drag");
+// Guards the split that gives this entry point its whole reason to exist:
+// /client must not reach the optional `motion` peer dependency, directly or
+// through a re-export. It did once (lazyDomAnimation/lazyDomMax lived here),
+// and the cost was that `vite build` failed outright in any project that
+// hadn't installed `motion` — including every create-fronton scaffold with a
+// detected backon backend, whose App.tsx imports resolveApiBaseUrl from here.
+describe("the /client entry point's dependency surface", () => {
+  it("exports resolveApiBaseUrl and nothing that pulls in `motion`", async () => {
+    const mod = await import("../src/client");
+    expect(Object.keys(mod).sort()).toEqual(["resolveApiBaseUrl"]);
   });
 
-  it("resolves to the real domMax feature bundle — a strict superset of domAnimation", async () => {
-    const bundle = await lazyDomMax();
-    expect(bundle).toHaveProperty("renderer");
-    expect(bundle).toHaveProperty("animation");
-    expect(bundle).toHaveProperty("layout");
-    expect(bundle).toHaveProperty("drag");
-  });
-
-  it("domAnimation and domMax are distinct bundles", async () => {
-    const [animation, max] = await Promise.all([lazyDomAnimation(), lazyDomMax()]);
-    expect(animation).not.toBe(max);
+  it("has no import of motion anywhere in its source", async () => {
+    const source = await Bun.file(new URL("../src/client.ts", import.meta.url)).text();
+    const importLines = source.split("\n").filter((line) => /^\s*(?:import|export)\s.*\sfrom\s/.test(line));
+    expect(importLines.filter((line) => line.includes("motion"))).toEqual([]);
   });
 });

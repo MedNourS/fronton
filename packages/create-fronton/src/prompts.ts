@@ -13,15 +13,42 @@ function validateProjectName(value: string | undefined): string | undefined {
 }
 
 /**
+ * The answers `--yes` uses. Deliberately the most conservative choice at
+ * every question rather than the most featureful one: Vercel is the
+ * documented default deploy target, and a native wrapper is never something
+ * to hand someone who didn't ask for it.
+ */
+export const DEFAULT_ANSWERS: Omit<Answers, "projectName"> = {
+  deployTarget: "vercel",
+  siteDescription: undefined,
+  nativeTarget: "none",
+};
+
+/**
  * Interactive prompt for whatever wasn't already given on the command line.
  * `providedName` comes from a positional CLI arg (`create-fronton my-app`)
  * — when set, the name question is skipped, but the deploy-target and
  * native-target questions still run either way: unlike the project name,
- * there's no CLI shorthand for either yet, and both are things not safe to
- * guess (vercel.json vs. a Hostinger-style .htaccess vs. neither is one;
- * Capacitor vs. Tauri vs. neither is very much another).
+ * both are things not safe to guess (vercel.json vs. a Hostinger-style
+ * .htaccess vs. neither is one; Capacitor vs. Tauri vs. neither is very
+ * much another).
+ *
+ * `skipPrompts` (the CLI's `--yes`) takes DEFAULT_ANSWERS for all of them
+ * instead. That exists because @clack/prompts needs a real TTY and throws
+ * `ERR_TTY_INIT_FAILED` without one, so every non-interactive caller — CI,
+ * a scripted scaffold, a container build — otherwise has no way to run this
+ * at all. A project name is required in that mode, since there's no sane
+ * default for it and nobody to ask.
  */
-export async function promptForAnswers(providedName?: string): Promise<Answers> {
+export async function promptForAnswers(providedName?: string, skipPrompts = false): Promise<Answers> {
+  if (skipPrompts) {
+    const invalid = validateProjectName(providedName);
+    if (invalid) {
+      throw new Error(`${invalid} With --yes there's no prompt to fall back on: pass one, e.g. \`create-fronton my-app --yes\`.`);
+    }
+    return { projectName: providedName as string, ...DEFAULT_ANSWERS };
+  }
+
   intro("create-fronton");
 
   let projectName = providedName;

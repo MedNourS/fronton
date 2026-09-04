@@ -17,6 +17,20 @@ export interface BackonProxyOptions {
    * namespace of their own. Default true.
    */
   stripPrefix?: boolean;
+  /**
+   * Forward WebSocket upgrade requests on `prefix` to the backend as well.
+   * Default true, because backon ships `defineWebSocket()` and a route
+   * registered with it is reached over the same prefix as everything else —
+   * without this, such a route answers fine when hit directly on the
+   * backend's own port but hangs forever through the dev server, with no
+   * error on either side to explain it.
+   *
+   * This does not interfere with Vite's own HMR socket: Vite only hands an
+   * upgrade to a proxy entry whose path actually matches, and HMR's socket
+   * is not under `prefix`. Set false only if the backend has no WebSocket
+   * routes and you'd rather upgrade requests 404 than be forwarded.
+   */
+  ws?: boolean;
 }
 
 /**
@@ -30,13 +44,22 @@ export interface BackonProxyOptions {
  * hand otherwise.
  */
 export function backonProxy(target: string, options: BackonProxyOptions = {}): Record<string, ProxyOptions> {
-  const { prefix = "/api", stripPrefix = true } = options;
+  const { prefix = "/api", stripPrefix = true, ws = true } = options;
 
   return {
     [prefix]: {
       target,
       changeOrigin: true,
-      ...(stripPrefix ? { rewrite: (path: string) => path.replace(new RegExp(`^${prefix}`), "") } : {}),
+      ws,
+      ...(stripPrefix
+        ? {
+            // Stripping a prefix off a request to the prefix itself leaves
+            // an empty path ("/api" -> ""), which is not a valid request
+            // target — fall back to "/" rather than relying on whatever the
+            // underlying HTTP client happens to coerce an empty string to.
+            rewrite: (path: string) => path.replace(new RegExp(`^${prefix}`), "") || "/",
+          }
+        : {}),
     },
   };
 }

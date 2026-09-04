@@ -15,8 +15,12 @@ import { logScaffoldStart, promptForAnswers } from "./prompts";
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const positional = args.find((arg) => !arg.startsWith("-"));
+  // --yes/-y: take every default instead of prompting. @clack/prompts needs
+  // a real TTY and throws ERR_TTY_INIT_FAILED without one, so this is what
+  // makes the CLI usable from CI or any other non-interactive caller.
+  const skipPrompts = args.includes("--yes") || args.includes("-y");
 
-  const answers = await promptForAnswers(positional);
+  const answers = await promptForAnswers(positional, skipPrompts);
 
   logScaffoldStart(answers.projectName);
 

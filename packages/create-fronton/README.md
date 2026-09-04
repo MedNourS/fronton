@@ -40,6 +40,14 @@ my-app/
 
 Picking "other / not sure yet" skips both — no host-specific file, just a README pointer to build `dist/` and deploy it wherever you land.
 
+To skip every question and take the defaults (Vercel, no description, no native wrapper), pass `--yes`:
+
+```
+bunx create-fronton my-app --yes
+```
+
+The prompts need a real TTY — [`@clack/prompts`](https://github.com/bombshell-dev/clack) throws `ERR_TTY_INIT_FAILED` without one — so `--yes` is what makes this usable from CI, a container build, or any other script. A project name is required in that mode, since there's nothing to prompt.
+
 `index.html` always gets the full title/description/Open Graph/Twitter card block, not just Vercel/Hostinger-conditional files — checked against six real fronton-adjacent projects, five of which hand-write 13-16 of these tags with no helper library, so it's the one piece of boilerplate worth generating regardless of deploy target. `og:image`/`twitter:image` point at `/og-image.png`, which doesn't exist yet — add a real 1200x630 image at `public/og-image.png` once you have one.
 
 ## What's opinionated, and why there's barely a prompt for it
@@ -111,7 +119,7 @@ workspace/
   frontend/   <- scaffolded here — proxy to ../backend is wired in automatically
 ```
 
-The generated `vite.config.ts` gets a `server.proxy` entry (via `backonProxy()` from `@mednours/fronton`) pointed at the backend's port — read from its `.env`/`.env.example`, defaulting to 3000 (`create-backon`'s own default) if neither declares one. `src/App.tsx` also gets a small real example: a `fetch` through the proxy on mount, showing whether the backend actually responded, instead of a placeholder claiming it works.
+The generated `vite.config.ts` gets a `server.proxy` entry (via `backonProxy()` from `@mednours/fronton`) pointed at the backend's port — read from its `.env`/`.env.example`, defaulting to 3000 (`create-backon`'s own default) if neither declares one. `PORT=3000`, `PORT="3000"`, `PORT = 3000` and `export PORT=3000` all parse; a commented-out `# PORT=` correctly doesn't, and falls through to the next file. WebSocket upgrades on the same prefix are forwarded too, so a backon `defineWebSocket()` route works through `bun run dev` without extra setup. `src/App.tsx` also gets a small real example: a `fetch` through the proxy on mount, showing whether the backend actually responded, instead of a placeholder claiming it works.
 
 No backend detected? The project generates exactly the same way, just without that piece — the README it writes explains how to add the proxy by hand later.
 

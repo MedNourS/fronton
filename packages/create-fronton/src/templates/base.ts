@@ -22,7 +22,7 @@ export function renderPackageJson(name: string, nativeTarget: NativeTarget = "no
       ...(nativeTarget === "tauri" ? { tauri: "tauri" } : {}),
     },
     dependencies: {
-      "@mednours/fronton": "^0.2.0",
+      "@mednours/fronton": "^0.3.0",
       clsx: "^2.1.1",
       react: "^19.2.8",
       "react-dom": "^19.2.8",
@@ -599,7 +599,10 @@ bun run dev
 (used in application code, like \`src/App.tsx\`) are separate entry points on purpose — the root one
 pulls in Node-only build tooling that has no business in a browser bundle, so anything meant to be
 called from your components (right now, just \`resolveApiBaseUrl()\`) is kept on the \`/client\` path
-instead, with nothing else attached to it.
+instead, with nothing else attached to it. There's a third, \`@mednours/fronton/motion\`, for the
+\`lazyDomAnimation()\`/\`lazyDomMax()\` animation loaders — it needs \`bun add motion\` first, which is
+why it's kept off \`/client\`: importing an entry point should never oblige you to install
+something.
 ${backendSection}
 ${renderNativeSection(nativeTarget)}
 ${renderDeploySection(deployTarget)}

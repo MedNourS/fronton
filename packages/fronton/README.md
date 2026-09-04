@@ -9,9 +9,12 @@ bun add @mednours/fronton
 Two separate entry points, deliberately not one:
 
 - **`@mednours/fronton`** (the root import) — Node-side, meant for `vite.config.ts` only: `obfuscateTailwind()`, `frontonCompression()`, `backonProxy()`.
-- **`@mednours/fronton/client`** — browser-safe, meant for application code: `resolveApiBaseUrl()`, `lazyDomAnimation()`/`lazyDomMax()`.
+- **`@mednours/fronton/client`** — browser-safe, meant for application code: `resolveApiBaseUrl()`. Nothing here has a peer dependency, so importing it never obliges a project to install anything.
+- **`@mednours/fronton/motion`** — `lazyDomAnimation()`/`lazyDomMax()`, which need the optional `motion` peer dependency installed.
 
 Mixing these into one entry point was the first version's actual design, and it broke in a specific, findable way: importing `resolveApiBaseUrl` from a component pulled the *entire* bundle — including `postcss`, `magic-string`, and `vite-plugin-compression2` — into the client dependency graph, since esbuild had already flattened everything into a single file before Vite's bundler ever got a chance to tree-shake it. Vite's dependency scanner then warned about externalizing `node:crypto`, `node:fs`, and `zlib` for the browser, and the shipped JS bundle was measurably bigger for it (in one test project, 338 KB vs. 191 KB after the split — that's not a rounding error). Splitting the entry point at the source fixes it structurally instead of relying on a bundler to clean it up.
+
+The same mistake had a second, sharper version, which is why there are three entry points rather than two: `lazyDomAnimation`/`lazyDomMax` used to sit on `/client` alongside `resolveApiBaseUrl`. They reach `motion/react` through wrapper modules that import it *statically* (see below for why that indirection is unavoidable), and `motion` is an optional peer dependency — so in any project that hadn't installed it, Vite resolved the wrappers to an empty optional-peer stub and `vite build` failed outright with `MISSING_EXPORT: "domAnimation" is not exported by "__vite-optional-peer-dep:motion/react"`. Tree-shaking can't rescue this: resolution happens first, and merely *importing* the entry point is enough to put the wrappers in the graph. Every `create-fronton` project scaffolded next to a backon backend hit it, because the generated `App.tsx` imports `resolveApiBaseUrl` from `/client`. Moving the two loaders onto their own `/motion` entry point is what keeps `/client` honest about having nothing attached to it.
 
 ## `obfuscateTailwind(options?)`
 
@@ -83,13 +86,13 @@ fetch(`${resolveApiBaseUrl()}/api/users`);
 
 Reads `import.meta.env.VITE_API_BASE_URL`, returning `""` (relative requests) when it's unset — correct for same-origin deployment or the dev-server proxy above. This exists because the obvious alternative, a `process.env` check (the pattern backon's own generated `generate-client` script uses, correctly, since that script runs under Node/Bun), does nothing useful in a browser bundle: `process` isn't defined there, so the check just silently falls through. Only `VITE_`-prefixed variables are ever exposed to client code — Vite drops everything else on purpose, so a backend secret sitting in the same `.env` file never leaks into the browser bundle.
 
-## `lazyDomAnimation()` / `lazyDomMax()` (from `@mednours/fronton/client`)
+## `lazyDomAnimation()` / `lazyDomMax()` (from `@mednours/fronton/motion`)
 
 Pre-built `<LazyMotion features={...}>` loaders for [`motion`](https://motion.dev) (née Framer Motion):
 
 ```tsx
 import { LazyMotion, m } from "motion/react";
-import { lazyDomAnimation } from "@mednours/fronton/client";
+import { lazyDomAnimation } from "@mednours/fronton/motion";
 
 <LazyMotion features={lazyDomAnimation}>
   <m.div animate={{ opacity: 1 }} initial={{ opacity: 0 }} />
@@ -98,9 +101,9 @@ import { lazyDomAnimation } from "@mednours/fronton/client";
 
 This exists because `motion`'s own `<LazyMotion features={domAnimation}>` example is a trap if `domAnimation` gets there via a plain, static `import { domAnimation } from "motion/react"` — that still pulls the whole animation engine into the main bundle, exactly as expensive as using `motion.div` directly. `features` only saves anything when it's a function that *dynamically* imports the bundle. Verified against a real Vite build: the static form produced one 265.81 KB chunk (85.91 KB gzip); switching to a real dynamic loader dropped the main chunk to 231.51 KB (74.58 KB gzip) and moved the rest into its own 37.42 KB chunk (14.18 KB gzip) that only loads once something on the page actually animates.
 
-The less obvious trap, also verified against a real build: dynamically importing `"motion/react"` itself doesn't work either. Every component using `<LazyMotion>`/`<m.div>` has to statically import `LazyMotion`/`m` from `"motion/react"` — there's no lazy way to get those — and Rollup refuses to split a module into its own chunk if *anything* in the build graph already imports that exact same specifier statically, even from an unrelated file (an "ineffective dynamic import" — collapses back into one chunk). `lazyDomAnimation`/`lazyDomMax` work around this by each dynamically importing a tiny dedicated internal module that statically re-exports just one feature bundle, giving Rollup a boundary that isn't already claimed elsewhere. Confirmed end-to-end, not just in theory: this package's own build (esbuild with `--splitting`) preserves that boundary as a real separate chunk file, and feeding its actual `dist/client.js` output into a real downstream Vite build reproduced the same 231.51/37.42 KB split.
+The less obvious trap, also verified against a real build: dynamically importing `"motion/react"` itself doesn't work either. Every component using `<LazyMotion>`/`<m.div>` has to statically import `LazyMotion`/`m` from `"motion/react"` — there's no lazy way to get those — and Rollup refuses to split a module into its own chunk if *anything* in the build graph already imports that exact same specifier statically, even from an unrelated file (an "ineffective dynamic import" — collapses back into one chunk). `lazyDomAnimation`/`lazyDomMax` work around this by each dynamically importing a tiny dedicated internal module that statically re-exports just one feature bundle, giving Rollup a boundary that isn't already claimed elsewhere. Confirmed end-to-end, not just in theory: this package's own build (esbuild with `--splitting`) preserves that boundary as a real separate chunk file, and feeding its actual `dist/motion.js` output into a real downstream Vite build reproduced the same 231.51/37.42 KB split.
 
-`lazyDomAnimation` covers drag-free interactions (hover/tap/enter-exit/animate); `lazyDomMax` is a strict superset that adds layout and drag animations — same as `motion`'s own `domAnimation`/`domMax`. `motion` is an optional peer dependency (`bun add motion`) — install it only if you actually call one of these.
+`lazyDomAnimation` covers drag-free interactions (hover/tap/enter-exit/animate); `lazyDomMax` is a strict superset that adds layout and drag animations — same as `motion`'s own `domAnimation`/`domMax`. `motion` is an optional peer dependency (`bun add motion`) — install it before importing this entry point at all, not just before calling one of these, since the loaders reach `motion/react` through statically-importing wrapper modules that a bundler has to resolve either way.
 
 ## `compressImages(options?)` and `compressVideos(options?)`
 

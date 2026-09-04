@@ -1,6 +1,6 @@
 {
   "name": "create-fronton",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "type": "module",
   "description": "Scaffolds a new frontend project on fronton — an opinionated Vite + React + TypeScript + Tailwind setup with build-time Tailwind class obfuscation, gzip/brotli compression, and backon backend wiring baked in. Runs via bunx/bun create or npx/npm create.",
   "license": "MIT",

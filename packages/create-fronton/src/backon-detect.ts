@@ -20,11 +20,21 @@ async function readJson(path: string): Promise<Record<string, unknown> | undefin
   }
 }
 
+// Deliberately tolerant about how PORT is written, because getting this
+// wrong is silent: an unmatched line falls through to the 3000 default and
+// wires the dev proxy at a backend that isn't there, with nothing to
+// explain why every request 502s. Handles leading whitespace, a `export `
+// prefix, spaces around `=`, and single/double quotes around the value —
+// all of which are ordinary in a hand-edited .env and none of which the
+// original anchored `/^PORT=(\d+)/` matched. A commented-out `# PORT=...`
+// still correctly does not match.
+const PORT_LINE = /^[ \t]*(?:export[ \t]+)?PORT[ \t]*=[ \t]*["']?(\d+)["']?[ \t]*$/m;
+
 async function readPort(backendDir: string): Promise<number> {
   for (const file of [".env", ".env.example"]) {
     try {
       const contents = await readFile(join(backendDir, file), "utf-8");
-      const match = contents.match(/^PORT=(\d+)/m);
+      const match = contents.match(PORT_LINE);
       if (match) return Number(match[1]);
     } catch {
       // file doesn't exist — try the next one, or fall through to the default below

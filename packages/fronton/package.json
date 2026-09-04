@@ -1,6 +1,6 @@
 {
   "name": "@mednours/fronton",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "description": "Opinionated runtime pieces for fronton-scaffolded Vite projects — Tailwind class obfuscation, gzip/brotli compression, and backon API wiring.",
   "license": "MIT",
@@ -27,12 +27,16 @@
     "./client": {
       "types": "./dist/client.d.ts",
       "import": "./dist/client.js"
+    },
+    "./motion": {
+      "types": "./dist/motion.d.ts",
+      "import": "./dist/motion.js"
     }
   },
   "scripts": {
     "test": "bun test",
     "typecheck": "tsc --noEmit",
-    "build": "rm -rf dist && tsc -p tsconfig.json --emitDeclarationOnly && esbuild src/index.ts src/client.ts --bundle --platform=node --format=esm --target=node18 --packages=external --splitting --outdir=dist",
+    "build": "rm -rf dist && tsc -p tsconfig.json --emitDeclarationOnly && esbuild src/index.ts src/client.ts src/motion.ts --bundle --platform=node --format=esm --target=node18 --packages=external --splitting --outdir=dist",
     "prepublishOnly": "bun run typecheck && bun run test && bun run build"
   },
   "peerDependencies": {

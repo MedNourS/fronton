@@ -11,7 +11,7 @@
     },
     "packages/create-fronton": {
       "name": "create-fronton",
-      "version": "0.2.2",
+      "version": "0.6.0",
       "bin": {
         "create-fronton": "./dist/cli.js",
       },
@@ -26,7 +26,7 @@
     },
     "packages/fronton": {
       "name": "@mednours/fronton",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "dependencies": {
         "magic-string": "^1.2.0",
         "postcss": "^8.5.26",

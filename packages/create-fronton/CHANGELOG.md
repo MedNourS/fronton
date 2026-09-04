@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0
+
+- Generated projects now depend on `@mednours/fronton` ^0.3.0, which fixes a build failure that affected every project scaffolded next to a backon backend: the generated `App.tsx` imports `resolveApiBaseUrl` from `@mednours/fronton/client`, and that entry point used to drag in the optional `motion` peer dependency, so `bun run build` failed with `MISSING_EXPORT: "domAnimation" is not exported by "__vite-optional-peer-dep:motion/react"` unless `motion` happened to be installed. Scaffolding still works on 0.2.0; building the result did not.
+- `PORT` detection in a sibling backend's `.env`/`.env.example` now tolerates the shapes a hand-edited env file actually uses — `PORT="4321"`, `PORT='4321'`, `PORT = 4321`, leading whitespace, and an `export ` prefix. The old anchored `/^PORT=(\d+)/` matched none of them and fell through to the 3000 default, which wires the dev proxy at a port nothing is listening on and gives no hint why every request 502s. A commented-out `# PORT=...` still correctly doesn't match, and falls through to the next file.
+- Generated dev-server proxies now forward WebSocket upgrades, via `backonProxy()`'s new default (see `@mednours/fronton` 0.3.0) — a backon `defineWebSocket()` route previously hung through `bun run dev`.
+- CI now builds both packages, and scaffolds a project against a real sibling backon backend and builds *that*, which is the check that would have caught the `/client` failure above before it shipped.
+
 ## 0.5.0
 
 - Added Tauri as a second native-app option alongside Capacitor. The old "Add mobile app support

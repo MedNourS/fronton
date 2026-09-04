@@ -72,6 +72,46 @@ describe("detectBackonBackend", () => {
     expect(result).toBeUndefined();
   });
 
+  // A PORT line that doesn't parse falls through to the 3000 default, which
+  // points the dev proxy at a port nothing is listening on and gives no hint
+  // why every request 502s — so the shapes an ordinary hand-edited .env
+  // actually uses all need to be read, not just the bare `PORT=3000` that
+  // create-backon happens to generate.
+  it.each([
+    ['PORT="4321"'],
+    ["PORT='4321'"],
+    ["PORT = 4321"],
+    ["  PORT=4321"],
+    ["export PORT=4321"],
+  ])("reads the port from %j", async (line) => {
+    const { root, frontendDir } = await makeWorkspace();
+    const backendDir = join(root, "backend");
+    await mkdir(backendDir, { recursive: true });
+    await writeFile(
+      join(backendDir, "package.json"),
+      JSON.stringify({ name: "backend", dependencies: { "@mednours/backon": "^1.0.0" } })
+    );
+    await writeFile(join(backendDir, ".env"), `${line}\n`);
+
+    const result = await detectBackonBackend(frontendDir);
+    expect(result?.port).toBe(4321);
+  });
+
+  it("skips a commented-out PORT and falls through to .env.example", async () => {
+    const { root, frontendDir } = await makeWorkspace();
+    const backendDir = join(root, "backend");
+    await mkdir(backendDir, { recursive: true });
+    await writeFile(
+      join(backendDir, "package.json"),
+      JSON.stringify({ name: "backend", dependencies: { "@mednours/backon": "^1.0.0" } })
+    );
+    await writeFile(join(backendDir, ".env"), "# PORT=1234\nALLOWED_ORIGINS=\n");
+    await writeFile(join(backendDir, ".env.example"), "PORT=8080\n");
+
+    const result = await detectBackonBackend(frontendDir);
+    expect(result?.port).toBe(8080);
+  });
+
   it("returns undefined when there's no sibling backend at all", async () => {
     const { frontendDir } = await makeWorkspace();
     const result = await detectBackonBackend(frontendDir);
