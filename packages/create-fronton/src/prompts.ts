@@ -24,6 +24,7 @@ export const DEFAULT_ANSWERS: Omit<Answers, "projectName"> = {
   nativeTarget: "none",
   pwa: false,
   routing: false,
+  compiler: false,
 };
 
 /**
@@ -132,6 +133,18 @@ export async function promptForAnswers(providedName?: string, skipPrompts = fals
 
   const routing = routingAnswer;
 
+  const compilerAnswer = await confirm({
+    message: "Enable React Compiler? (auto-memoization, no hand-written memo/useCallback)",
+    initialValue: false,
+  });
+
+  if (isCancel(compilerAnswer)) {
+    cancel("Cancelled.");
+    process.exit(1);
+  }
+
+  const compiler = compilerAnswer;
+
   // Only worth asking when there's no native wrapper: Capacitor and Tauri
   // already produce an installed app serving its assets locally, so a
   // service worker precaching the same shell is a second caching layer that
@@ -159,6 +172,7 @@ export async function promptForAnswers(providedName?: string, skipPrompts = fals
     nativeTarget: nativeTarget as NativeTarget,
     pwa,
     routing,
+    compiler,
   };
 }
 

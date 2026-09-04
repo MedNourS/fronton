@@ -97,6 +97,17 @@ export interface Answers {
    * file-based routing, and why every page is generated lazy-loaded.
    */
   routing?: boolean;
+  /**
+   * Opt-in React Compiler, via @vitejs/plugin-react's `compiler` option
+   * (the Rust `oxc-transform-react` port). Auto-memoizes components, so
+   * hand-written memo/useCallback stop being something to think about.
+   *
+   * Off by default and asked as its own question rather than assumed: the
+   * Vite plugin still labels native compiler support experimental, and the
+   * trade isn't free — it adds a runtime chunk and grows each compiled
+   * component, buying fewer re-renders rather than a smaller bundle.
+   */
+  compiler?: boolean;
 }
 
 async function write(path: string, contents: string | Buffer): Promise<void> {
@@ -147,6 +158,8 @@ export interface GenerateResult {
   pwa: boolean;
   /** Whether the router, route table and pages/ directory were generated. */
   routing: boolean;
+  /** Whether React Compiler was wired into vite.config.ts. */
+  compiler: boolean;
 }
 
 /**
@@ -177,16 +190,17 @@ export async function generateProject(answers: Answers, cwd: string = process.cw
   // so the two are mutually exclusive by construction, not by prompt order.
   const pwa = (answers.pwa ?? false) && nativeTarget === "none";
   const routing = answers.routing ?? false;
+  const compiler = answers.compiler ?? false;
 
   await ensureSafeToWrite(root);
 
   const backend = await detectBackonBackend(root);
 
   const files: Array<[string, string | Buffer]> = [
-    [join(root, "package.json"), renderPackageJson(packageName, nativeTarget, pwa, Boolean(backend), routing)],
+    [join(root, "package.json"), renderPackageJson(packageName, nativeTarget, pwa, Boolean(backend), routing, compiler)],
     [join(root, "tsconfig.json"), renderTsconfig(nativeTarget)],
     [join(root, "index.html"), renderIndexHtml(packageName, description)],
-    [join(root, "vite.config.ts"), renderViteConfig(backend, nativeTarget, pwa, packageName, description)],
+    [join(root, "vite.config.ts"), renderViteConfig(backend, nativeTarget, pwa, packageName, description, compiler)],
     [join(root, ".gitignore"), renderGitignore(deployTarget, nativeTarget, pwa)],
     [join(root, ".env.example"), renderEnvExample(backend)],
     // With routing, the demo content becomes the Home *page* and main.tsx
@@ -249,5 +263,5 @@ export async function generateProject(answers: Answers, cwd: string = process.cw
     filesWritten.push(path);
   }
 
-  return { root, filesWritten, backend, pwa, routing };
+  return { root, filesWritten, backend, pwa, routing, compiler };
 }

@@ -200,24 +200,31 @@ Backend section above.`
 }
 
 /**
- * A component, at src/components/<Name>.tsx.
+ * A component, at src/components/<group>/<Name>.tsx.
  *
- * Worth being clear about what this generator is and isn't: unlike a page,
- * a component has nothing to wire up — no route entry, no lazy import, no
- * second file to keep in step. `add-component` exists to keep the location
- * and shape of components identical across fronton projects, not to save
- * typing, and it's fine to just write the file by hand instead.
+ * The group is the page the component belongs to, or "shared" for anything
+ * used by more than one — so a component's location says where it's used,
+ * and deleting a page tells you exactly which components can go with it.
+ * That's the whole reason the directory level exists; a flat
+ * src/components/ stops answering that question about ten components in.
  *
  * Named export rather than default: components aren't lazy-loaded the way
  * pages are (so nothing needs a default), and a named export is what makes
- * a rename propagate through editor tooling instead of silently leaving
+ * a rename propagate through editor tooling instead of quietly leaving
  * stale import names behind.
  *
- * The props interface is exported too, since the common reason to reach for
+ * The props interface is exported too, since the usual reason to reach for
  * a component's type is to build on it — a wrapper's own props, or a
  * Pick<> of them.
+ *
+ * Deliberately no React.memo, no useCallback, no useMemo. On React 19 those
+ * are either the compiler's job (see the `compiler` scaffold option) or, in
+ * the common case, cost more than they save: memo on a component taking an
+ * object or a callback prop re-renders anyway, since a fresh reference
+ * fails the shallow compare. Reach for them when a profile says to, not by
+ * reflex on a component that renders a div.
  */
-export function renderComponent(componentName: string): string {
+export function renderComponent(componentName: string, group: string): string {
   return `import clsx from "clsx";
 import type { ReactNode } from "react";
 
@@ -231,4 +238,11 @@ export function ${componentName}({ children, className }: ${componentName}Props)
   return <div className={clsx("", className)}>{children}</div>;
 }
 `;
+}
+
+/** Page component names a generated routes.tsx lazily imports, lowercased — the valid non-"shared" groups. */
+export function pageGroupsFrom(routesSource: string): string[] {
+  return Array.from(routesSource.matchAll(/import\("\.\/pages\/(\w+)"\)/g)).map((m) =>
+    (m[1] as string).toLowerCase()
+  );
 }

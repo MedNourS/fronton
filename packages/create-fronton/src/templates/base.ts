@@ -8,7 +8,8 @@ export function renderPackageJson(
   nativeTarget: NativeTarget = "none",
   pwa = false,
   hasBackend = false,
-  routing = false
+  routing = false,
+  compiler = false
 ): string {
   const pkg = {
     name,
@@ -58,6 +59,9 @@ export function renderPackageJson(
       ...(nativeTarget === "capacitor" ? { "@capacitor/android": "^8.5.0", "@capacitor/cli": "^8.5.0" } : {}),
       ...(nativeTarget === "tauri" ? { "@tauri-apps/cli": "^2.11.4" } : {}),
       ...(pwa ? { "vite-plugin-pwa": "^1.3.0" } : {}),
+      // The Rust port of React Compiler, which @vitejs/plugin-react's
+      // `compiler` option loads as an optional peer dependency.
+      ...(compiler ? { "oxc-transform-react": "^0.148.0" } : {}),
     },
   };
   return `${JSON.stringify(pkg, null, 2)}\n`;
@@ -153,7 +157,8 @@ export function renderViteConfig(
   nativeTarget: NativeTarget = "none",
   pwa = false,
   projectName = "app",
-  description = ""
+  description = "",
+  compiler = false
 ): string {
   const backonImport = backend ? ", backonProxy" : "";
   const pwaImport = pwa ? '\nimport { VitePWA } from "vite-plugin-pwa";' : "";
@@ -206,7 +211,12 @@ export function renderViteConfig(
   // With the PWA block in it, the plugin list is far too long for one line,
   // so it breaks across lines instead — and the block itself is indented to
   // sit correctly at that depth.
-  const basePlugins = `react(), tailwindcss(), obfuscateTailwind(), frontonCompression()`;
+  // React Compiler auto-memoizes, which is why the components this
+  // scaffold generates carry no memo/useCallback of their own. It is not
+  // free: it emits a small runtime chunk and grows each compiled component,
+  // so it wins on re-render cost, not on bundle size.
+  const reactPlugin = compiler ? "react({ compiler: true })" : "react()";
+  const basePlugins = `${reactPlugin}, tailwindcss(), obfuscateTailwind(), frontonCompression()`;
   const plugins = pwa
     ? `[\n    ${basePlugins},\n    ${renderPwaPlugin(projectName, description)},\n  ]`
     : `[${basePlugins}]`;

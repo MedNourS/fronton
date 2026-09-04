@@ -150,14 +150,58 @@ describe("addPage", () => {
 });
 
 describe("addComponent", () => {
-  it("writes a named-export component with typed props", async () => {
+  it("defaults to the shared group when none is given", async () => {
     const { root, read } = await project();
-    const { componentName } = await addComponent("nav-bar", root);
+    const { componentName, group } = await addComponent("nav-bar", root);
     expect(componentName).toBe("NavBar");
-    const source = await read("src/components/NavBar.tsx");
-    expect(source).toContain("export function NavBar(");
-    expect(source).toContain("export interface NavBarProps");
+    expect(group).toBe("shared");
+    expect(await read("src/components/shared/NavBar.tsx")).toContain("export function NavBar(");
+  });
+
+  // Grouping by page is the point: a component's location says where it's
+  // used, so deleting a page tells you which components go with it.
+  it("puts a component in its page's group", async () => {
+    const { root, read } = await project();
+    const { group, notes } = await addComponent("home/hero", root);
+    expect(group).toBe("home");
+    expect(await read("src/components/home/Hero.tsx")).toContain("export function Hero(");
+    expect(notes).toEqual([]);
+  });
+
+  it("exports typed props alongside the component", async () => {
+    const { root, read } = await project();
+    await addComponent("shared/button", root);
+    const source = await read("src/components/shared/Button.tsx");
+    expect(source).toContain("export interface ButtonProps");
+    expect(source).toContain('import clsx from "clsx";');
+    expect(source).toContain('import type { ReactNode } from "react";');
     expect(source).not.toContain("export default");
+  });
+
+  // On React 19 these are either the compiler's job or, on a component that
+  // renders a div, cost more than they save — a memo'd component taking a
+  // callback prop re-renders anyway.
+  it("generates no memo/useCallback boilerplate", async () => {
+    const { root, read } = await project();
+    await addComponent("shared/card", root);
+    const source = await read("src/components/shared/Card.tsx");
+    expect(source).not.toMatch(/\bmemo\b|useCallback|useMemo/);
+  });
+
+  // "hom/hero" is a typo whose only symptom is a component filed where you
+  // won't look for it. Worth flagging, not worth blocking — grouping by a
+  // feature rather than a route is legitimate.
+  it("flags a group that matches no page, without refusing", async () => {
+    const { root } = await project();
+    const { group, notes } = await addComponent("hom/banner", root);
+    expect(group).toBe("hom");
+    expect(notes.join(" ")).toMatch(/doesn't match any page/);
+  });
+
+  it("says nothing about groups in a project with no routes.tsx", async () => {
+    const { root } = await project(false);
+    const { notes } = await addComponent("marketing/banner", root);
+    expect(notes).toEqual([]);
   });
 
   it("works without routing — a component isn't a route", async () => {
@@ -167,12 +211,45 @@ describe("addComponent", () => {
 
   it("refuses to overwrite an existing component", async () => {
     const { root } = await project();
-    await addComponent("button", root);
-    await expect(addComponent("button", root)).rejects.toThrow(/already exists/);
+    await addComponent("home/button", root);
+    await expect(addComponent("home/button", root)).rejects.toThrow(/already exists/);
   });
 
-  it.each(["", "nav bar", "nav/bar"])("rejects %j as a name", async (name) => {
+  // The same name in two groups is the normal case, not a collision.
+  it("allows the same component name in different groups", async () => {
+    const { root } = await project();
+    await addComponent("home/card", root);
+    await expect(addComponent("about/card", root)).resolves.toBeTruthy();
+  });
+
+  it.each(["", "nav bar", "a/b/c", "home/"])("rejects %j as a name", async (name) => {
     const { root } = await project();
     await expect(addComponent(name, root)).rejects.toThrow(/usable component name/);
+  });
+});
+
+describe("React Compiler option", () => {
+  async function compiled(compiler: boolean) {
+    const cwd = await mkdtemp(join(tmpdir(), "create-fronton-compiler-test-"));
+    cleanupDirs.push(cwd);
+    const result = await generateProject({ projectName: "app", compiler }, cwd);
+    return { result, read: (rel: string) => readFile(join(result.root, rel), "utf-8") };
+  }
+
+  it("wires the plugin option and its peer dependency", async () => {
+    const { result, read } = await compiled(true);
+    expect(result.compiler).toBe(true);
+    expect(await read("vite.config.ts")).toContain("react({ compiler: true })");
+    // @vitejs/plugin-react 6 loads the Rust port as an optional peer.
+    expect(JSON.parse(await read("package.json")).devDependencies["oxc-transform-react"]).toBeTruthy();
+  });
+
+  it("is off by default, and changes nothing when off", async () => {
+    const { result, read } = await compiled(false);
+    expect(result.compiler).toBe(false);
+    const config = await read("vite.config.ts");
+    expect(config).toContain("react(),");
+    expect(config).not.toContain("compiler");
+    expect(JSON.parse(await read("package.json")).devDependencies["oxc-transform-react"]).toBeUndefined();
   });
 });

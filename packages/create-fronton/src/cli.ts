@@ -47,9 +47,10 @@ async function runAddComponent(name: string | undefined): Promise<void> {
     throw new Error("Which component? e.g. `bun run add-component button`.");
   }
   intro("create-fronton add-component");
-  const { componentName } = await addComponent(name, process.cwd());
-  log.success(`Created src/components/${componentName}.tsx`);
-  outro(`Import it: import { ${componentName} } from "../components/${componentName}";`);
+  const { componentName, group, notes } = await addComponent(name, process.cwd());
+  log.success(`Created src/components/${group}/${componentName}.tsx`);
+  for (const note of notes) log.warn(note);
+  outro(`Import it: import { ${componentName} } from "../components/${group}/${componentName}";`);
 }
 
 async function main(): Promise<void> {
@@ -83,7 +84,7 @@ async function main(): Promise<void> {
 
   logScaffoldStart(answers.projectName);
 
-  const { root, filesWritten, backend, pwa, routing } = await generateProject(answers, process.cwd());
+  const { root, filesWritten, backend, pwa, routing, compiler } = await generateProject(answers, process.cwd());
 
   log.success(`Wrote ${filesWritten.length} files to ${root}`);
   if (backend) {
@@ -93,6 +94,9 @@ async function main(): Promise<void> {
   }
   if (routing) {
     log.info("Routing added — `bun run add-page <name>` scaffolds a page and routes it.");
+  }
+  if (compiler) {
+    log.info("React Compiler enabled — leave memo/useCallback out of components unless a profile says otherwise.");
   }
   if (pwa) {
     log.info('PWA support added — see the README\'s "Installable app (PWA)" section for what to change before shipping.');

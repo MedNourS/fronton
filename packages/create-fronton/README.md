@@ -161,9 +161,42 @@ above the catch-all, at the `fronton:pages` / `fronton:routes` markers. That sec
 reason the command exists — it's the step that gets forgotten, and forgetting the `lazy()` wrapper
 specifically is how code-splitting quietly stops happening.
 
-`add-component` is a convention-keeper rather than a time-saver, and it's worth being honest about
-the difference: a component has no route entry to wire, so all it does is put the file in the same
-place with the same shape in every fronton project. Writing it by hand is fine.
+Components are grouped by the page they belong to, or `shared/` for anything used by more than one:
+
+```
+src/components/
+  shared/NavBar.tsx     # used across pages
+  home/Hero.tsx         # only on /
+  about/Faq.tsx         # only on /about
+```
+
+`add-component hero` goes to `shared/`; `add-component home/hero` goes to `home/`. The grouping is
+the point — a component's location says where it's used, so deleting a page tells you exactly which
+components can go with it, which a flat `src/components/` stops answering about ten components in.
+If the group matches no page in `src/routes.tsx`, you get a warning rather than a refusal: `hom/hero`
+is usually a typo, but grouping by a feature instead of a route is a legitimate choice.
+
+Generated components have the imports already there (`clsx`, `ReactNode`), a named export, and an
+exported props interface — named rather than default because components aren't lazy-loaded the way
+pages are, and a named export is what makes a rename propagate through editor tooling.
+
+What they deliberately don't have is `memo`/`useCallback`/`useMemo`. See below.
+
+## React Compiler
+
+Opt-in at scaffold time. It wires `react({ compiler: true })` in `vite.config.ts` and adds
+`oxc-transform-react`, the Rust port of React Compiler that `@vitejs/plugin-react` 6 loads as an
+optional peer dependency. The compiler auto-memoizes, so hand-written `memo`/`useCallback`/`useMemo`
+stop being something to think about — which is why generated components carry none.
+
+Two honest caveats. `@vitejs/plugin-react` still labels native compiler support **experimental**, so
+this is off by default. And it isn't free: it emits a small `compiler-runtime` chunk and grows each
+compiled component (a 450-byte component became 977 bytes in a real build here), so what it buys is
+fewer re-renders, not a smaller bundle.
+
+Without it, the advice in the generated components still holds — reach for `memo` when a profile
+says to, not by reflex. `memo` on a component taking an object or callback prop re-renders anyway,
+since a fresh reference fails the shallow compare.
 
 ### Why an explicit table, not file-based routing
 
