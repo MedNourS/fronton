@@ -21,6 +21,8 @@ export function renderPackageJson(
       build: "vite build",
       preview: "vite preview",
       typecheck: "tsc --noEmit",
+      lint: "oxlint",
+      doctor: "bunx create-fronton doctor",
       // Thin alias over `bunx create-fronton sync-api`, same convention
       // create-backon uses for its own subcommands — shorter to remember
       // from inside the project than the full invocation.
@@ -54,6 +56,7 @@ export function renderPackageJson(
       "@types/react-dom": "^19.2.4",
       "@vitejs/plugin-react": "^6.0.5",
       tailwindcss: "^4.3.3",
+      oxlint: "^1.81.0",
       typescript: "^7.0.2",
       vite: "^8.2.1",
       ...(nativeTarget === "capacitor" ? { "@capacitor/android": "^8.5.0", "@capacitor/cli": "^8.5.0" } : {}),
@@ -340,11 +343,14 @@ export function renderMainTsx(): string {
   return `import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { ErrorBoundary } from "./components/shared/ErrorBoundary";
 import "./index.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App />
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
   </StrictMode>
 );
 `;

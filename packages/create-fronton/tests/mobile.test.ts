@@ -24,7 +24,7 @@ describe("generateProject — mobile (Capacitor)", () => {
     const cwd = await makeTmpDir();
     const { root, filesWritten } = await generateProject({ projectName: "my-app" }, cwd);
 
-    expect(filesWritten.length).toBe(11); // 10 base files + vercel.json, same as the non-mobile default
+    expect(filesWritten.length).toBe(13); // 12 base files + vercel.json, same as the non-mobile default
     expect(filesWritten).not.toContain(join(root, "capacitor.config.ts"));
     expect(filesWritten).not.toContain(join(root, ".github/workflows/mobile.yml"));
 
@@ -53,7 +53,7 @@ describe("generateProject — mobile (Capacitor)", () => {
     const cwd = await makeTmpDir();
     const { root, filesWritten } = await generateProject({ projectName: "my-app", nativeTarget: "capacitor" }, cwd);
 
-    expect(filesWritten.length).toBe(13); // 11 (base + vercel.json) + capacitor.config.ts + mobile.yml
+    expect(filesWritten.length).toBe(15); // 13 (base + vercel.json) + capacitor.config.ts + mobile.yml
     expect(filesWritten).toContain(join(root, "capacitor.config.ts"));
     expect(filesWritten).toContain(join(root, ".github/workflows/mobile.yml"));
 
@@ -116,6 +116,6 @@ describe("generateProject — mobile (Capacitor)", () => {
       cwd
     );
 
-    expect(filesWritten.length).toBe(12); // 10 base files (no vercel.json/.htaccess) + capacitor.config.ts + mobile.yml
+    expect(filesWritten.length).toBe(14); // 12 base files (no vercel.json/.htaccess) + capacitor.config.ts + mobile.yml
   });
 });

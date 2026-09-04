@@ -64,6 +64,7 @@ export function renderMainTsxWithRouter(): string {
   return `import { StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, useRoutes } from "react-router";
+import { ErrorBoundary } from "./components/shared/ErrorBoundary";
 import { routes } from "./routes";
 import "./index.css";
 
@@ -74,14 +75,20 @@ function App() {
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <BrowserRouter>
-      {/* Every route is lazy, so this boundary is required, not optional —
-          without it React throws the moment a route resolves. null rather
-          than a spinner on purpose: chunks this small resolve fast enough
-          that a flashed spinner reads as jank. Put a real skeleton here
-          once a route loads something slow. */}
-      <Suspense fallback={null}>
-        <App />
-      </Suspense>
+      {/* ErrorBoundary sits outside Suspense so it catches a route chunk
+          that fails to load, not just an error thrown once one renders.
+          That case is routine: deploying replaces the hashed chunk files,
+          and an already-open tab still asks for the old names. */}
+      <ErrorBoundary>
+        {/* Every route is lazy, so this boundary is required, not
+            optional — without it React throws the moment a route resolves.
+            null rather than a spinner on purpose: chunks this small resolve
+            fast enough that a flashed spinner reads as jank. Put a real
+            skeleton here once a route loads something slow. */}
+        <Suspense fallback={null}>
+          <App />
+        </Suspense>
+      </ErrorBoundary>
     </BrowserRouter>
   </StrictMode>
 );

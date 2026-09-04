@@ -26,7 +26,7 @@ describe("generateProject", () => {
 
     expect(root).toBe(join(cwd, "my-app"));
     expect(backend).toBeUndefined();
-    expect(filesWritten.length).toBe(11);
+    expect(filesWritten.length).toBe(13);
 
     const pkgJson = JSON.parse(await readFile(join(root, "package.json"), "utf-8"));
     expect(pkgJson.name).toBe("my-app");
@@ -151,7 +151,7 @@ describe("generateProject", () => {
     const cwd = await makeTmpDir();
     const { root, filesWritten } = await generateProject({ projectName: "my-app" }, cwd);
 
-    expect(filesWritten.length).toBe(11);
+    expect(filesWritten.length).toBe(13);
     expect(filesWritten).toContain(join(root, "vercel.json"));
     expect(filesWritten).not.toContain(join(root, "public/.htaccess"));
 
@@ -167,7 +167,7 @@ describe("generateProject", () => {
     const cwd = await makeTmpDir();
     const { root, filesWritten } = await generateProject({ projectName: "my-app", deployTarget: "hostinger" }, cwd);
 
-    expect(filesWritten.length).toBe(11);
+    expect(filesWritten.length).toBe(13);
     expect(filesWritten).toContain(join(root, "public/.htaccess"));
     expect(filesWritten).not.toContain(join(root, "vercel.json"));
 
@@ -187,7 +187,7 @@ describe("generateProject", () => {
     const cwd = await makeTmpDir();
     const { root, filesWritten } = await generateProject({ projectName: "my-app", deployTarget: "other" }, cwd);
 
-    expect(filesWritten.length).toBe(10);
+    expect(filesWritten.length).toBe(12);
     expect(filesWritten).not.toContain(join(root, "vercel.json"));
     expect(filesWritten).not.toContain(join(root, "public/.htaccess"));
 

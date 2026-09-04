@@ -18,6 +18,7 @@ import {
 import { renderCapacitorConfig, renderMobileWorkflow } from "./templates/mobile";
 import { PWA_ICON_192_BASE64, PWA_ICON_512_BASE64 } from "./templates/pwa";
 import { renderMainTsxWithRouter, renderNotFoundPage, renderRoutesTsx } from "./templates/router";
+import { renderErrorBoundary, renderOxlintConfig } from "./templates/quality";
 import {
   ICON_PNG_BASE64,
   renderBuildRs,
@@ -217,6 +218,12 @@ export async function generateProject(answers: Answers, cwd: string = process.cw
           [join(root, "src/App.tsx"), renderAppTsx(backend)],
         ] as Array<[string, string | Buffer]>)),
     [join(root, "src/index.css"), renderIndexCss(nativeTarget)],
+    // Generated for every project, routing or not: a render error anywhere
+    // unmounts the tree and leaves a blank page otherwise. With routing it
+    // also covers a lazily-imported route chunk that no longer exists,
+    // which is what a deploy does to an already-open tab.
+    [join(root, "src/components/shared/ErrorBoundary.tsx"), renderErrorBoundary()],
+    [join(root, ".oxlintrc.json"), renderOxlintConfig()],
     [join(root, "README.md"), renderReadme(packageName, backend, deployTarget, nativeTarget, pwa, routing)],
   ];
 

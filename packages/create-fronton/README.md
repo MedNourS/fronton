@@ -247,6 +247,26 @@ note. Three things are rewritten:
 The synced file is committed rather than gitignored, unlike backon's copy: a deploy builds the
 frontend on its own, with no backend checkout next to it to regenerate from.
 
+## Error boundary, linting, doctor
+
+Every generated project gets `src/components/shared/ErrorBoundary.tsx`, wrapped around the app in
+`main.tsx` outside `Suspense`. It exists for one routine case: every route is lazily imported, so
+deploying while a tab is open leaves that tab asking for chunk files that no longer exist. Without a
+boundary that's a blank white page and a console message nobody sees. With one it says a new version
+was deployed and offers a reload. It never reloads on its own — if the chunk is missing for some
+other reason, that's an unbreakable refresh loop.
+
+`bun run lint` runs oxlint with both React hooks rules as errors. oxlint rather than ESLint for a
+temporary reason worth writing down: linting TypeScript through ESLint needs `typescript-eslint`,
+whose current release declares `typescript: >=4.8.4 <6.1.0` while this scaffold generates TypeScript
+7. oxlint parses TypeScript itself, so the tsc version is irrelevant. Revisit when typescript-eslint
+catches up.
+
+`bun run doctor` checks the seams rather than the code — the places where two things drift apart and
+neither is wrong alone: a proxy pointing at a port the backend no longer uses, a synced client
+missing a route the backend now mounts, a route that lost its `lazy()` and quietly moved into the
+main bundle, `routes.tsx` missing the markers `add-page` inserts at.
+
 ## Requirements
 
 Bun >= 1.3.

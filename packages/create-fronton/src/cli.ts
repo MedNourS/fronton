@@ -11,6 +11,7 @@
 import { intro, log, outro } from "@clack/prompts";
 import { generateProject } from "./generate";
 import { addComponent } from "./add-component";
+import { runDoctor } from "./doctor";
 import { addPage } from "./add-page";
 import { syncApiClient } from "./sync-api";
 import { logScaffoldStart, promptForAnswers } from "./prompts";
@@ -53,12 +54,29 @@ async function runAddComponent(name: string | undefined): Promise<void> {
   outro(`Import it: import { ${componentName} } from "../components/${group}/${componentName}";`);
 }
 
+async function runDoctorCommand(): Promise<void> {
+  intro("create-fronton doctor");
+  const { checks, healthy } = await runDoctor(process.cwd());
+
+  for (const check of checks) {
+    const line = `${check.label}: ${check.detail}`;
+    if (check.status === "warn") log.warn(line);
+    else if (check.status === "ok") log.success(line);
+    else log.info(line);
+  }
+
+  const problems = checks.filter((check) => check.status === "warn").length;
+  outro(
+    healthy ? "Nothing needs attention." : `${problems} ${problems === 1 ? "thing needs" : "things need"} attention.`
+  );
+}
+
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const positional = args.find((arg) => !arg.startsWith("-"));
 
-  // Subcommands, so a project can't be named "sync-api", "add-page" or
-  // "add-component" — same
+  // Subcommands, so a project can't be named "sync-api", "add-page",
+  // "add-component" or "doctor" — same
   // trade-off create-backon makes for its own subcommands, and worth it to
   // keep `bunx create-fronton sync-api` working the way `bun run sync-api`
   // in a generated project does.
@@ -72,6 +90,10 @@ async function main(): Promise<void> {
   }
   if (positional === "add-component") {
     await runAddComponent(args.filter((arg) => !arg.startsWith("-"))[1]);
+    return;
+  }
+  if (positional === "doctor") {
+    await runDoctorCommand();
     return;
   }
 

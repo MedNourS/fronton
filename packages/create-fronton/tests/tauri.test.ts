@@ -26,7 +26,7 @@ describe("generateProject — Tauri", () => {
 
     // 11 (base + vercel.json) + Cargo.toml, build.rs, main.rs, lib.rs,
     // tauri.conf.json, capabilities/default.json, icons/icon.png, tauri.yml
-    expect(filesWritten.length).toBe(19);
+    expect(filesWritten.length).toBe(21);
     expect(filesWritten).toContain(join(root, "src-tauri/Cargo.toml"));
     expect(filesWritten).toContain(join(root, "src-tauri/build.rs"));
     expect(filesWritten).toContain(join(root, "src-tauri/src/main.rs"));
