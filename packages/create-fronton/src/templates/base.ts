@@ -2,7 +2,12 @@ import type { BackonBackend } from "../backon-detect";
 import type { DeployTarget, NativeTarget } from "../generate";
 import { renderPwaPlugin, renderPwaSection } from "./pwa";
 
-export function renderPackageJson(name: string, nativeTarget: NativeTarget = "none", pwa = false): string {
+export function renderPackageJson(
+  name: string,
+  nativeTarget: NativeTarget = "none",
+  pwa = false,
+  hasBackend = false
+): string {
   const pkg = {
     name,
     private: true,
@@ -13,6 +18,10 @@ export function renderPackageJson(name: string, nativeTarget: NativeTarget = "no
       build: "vite build",
       preview: "vite preview",
       typecheck: "tsc --noEmit",
+      // Thin alias over `bunx create-fronton sync-api`, same convention
+      // create-backon uses for its own subcommands — shorter to remember
+      // from inside the project than the full invocation.
+      ...(hasBackend ? { "sync-api": "bunx create-fronton sync-api" } : {}),
       ...(nativeTarget === "capacitor"
         ? {
             "cap:add:android": "cap add android",
@@ -571,6 +580,29 @@ A backon backend was found at \`../${backend.name}\` while this project was scaf
 \`backonProxy()\` from \`@mednours/fronton\`) — no CORS setup or hardcoded port needed locally. In
 production, set \`VITE_API_BASE_URL\` if the frontend and backend deploy to different origins;
 leave it unset for same-origin deployments.
+
+### Typed API client
+
+\`\`\`
+bun run sync-api
+\`\`\`
+
+Regenerates the backend's typed client (\`bun run generate-client\` over there) and copies it here as
+\`src/lib/api.ts\` — one function per mounted route, so calling the API is \`usersApi.getUser(id)\`
+rather than a hand-written \`fetch\` you have to keep in step with the backend. Re-run it whenever
+routes change on the backend.
+
+Three things are rewritten on the way across, because backon generates that file for Node and this
+is a browser bundle: its \`process.env.API_BASE_URL\` lookup becomes \`resolveApiBaseUrl()\` (in a Vite
+bundle \`process\` doesn't exist, and the original falls through to \`""\` silently rather than
+failing); the base URL picks up the \`/api\` prefix in dev, since the generated paths are the
+backend's real ones and it's the proxy that owns that prefix — without it requests miss the proxy
+entirely and Vite answers with \`index.html\`; and an unused \`import type { z } from "zod"\` is
+dropped, since it would otherwise fail \`bun run typecheck\` on a project that has no reason to
+install zod.
+
+\`src/lib/api.ts\` is committed, not gitignored: a deploy builds this project alone, with no backend
+checkout beside it to regenerate from.
 `
     : `## Connecting a backend
 

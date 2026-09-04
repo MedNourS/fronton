@@ -169,7 +169,7 @@ export async function generateProject(answers: Answers, cwd: string = process.cw
   const backend = await detectBackonBackend(root);
 
   const files: Array<[string, string | Buffer]> = [
-    [join(root, "package.json"), renderPackageJson(packageName, nativeTarget, pwa)],
+    [join(root, "package.json"), renderPackageJson(packageName, nativeTarget, pwa, Boolean(backend))],
     [join(root, "tsconfig.json"), renderTsconfig(nativeTarget)],
     [join(root, "index.html"), renderIndexHtml(packageName, description)],
     [join(root, "vite.config.ts"), renderViteConfig(backend, nativeTarget, pwa, packageName, description)],

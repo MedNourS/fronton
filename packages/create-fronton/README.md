@@ -145,6 +145,38 @@ No backend detected? The project generates exactly the same way, just without th
 
 This is intentionally the extent of the backon integration for now — wiring (proxy, env, CORS guidance), not generated data-fetching hooks around backon's own `generate-client` output. See the [monorepo README](../../README.md#scope-for-now) for where that might go next.
 
+## Typed API client (`sync-api`)
+
+```
+bunx create-fronton sync-api     # or `bun run sync-api` inside a generated project
+```
+
+backon already generates a typed client — `bun run generate-client` reads its own `src/endpoints/`
+and writes `client/api.ts`, one function per mounted method. The problem is that it lands *inside
+the backend project*, gitignored there as a build artifact, with no route to the frontend but
+copy-paste, which reintroduces exactly the drift the generator existed to prevent.
+
+`sync-api` re-runs that generator in the sibling backend, then copies the result to
+`src/lib/api.ts`. Calling the API becomes `usersApi.getUser(id)` instead of a hand-written `fetch`
+you keep in step by remembering to.
+
+Copying it verbatim doesn't work, which is the reason this is a command and not a documentation
+note. Three things are rewritten:
+
+- `process.env.API_BASE_URL` becomes `resolveApiBaseUrl()`. In a Vite bundle `process` doesn't
+  exist, and backon's guarded version doesn't throw — it falls through to `""`, so a split-origin
+  deploy quietly calls its own origin.
+- The base URL gains the `/api` prefix in dev. The generated paths are the backend's real ones
+  (`/users`), and the dev proxy is what owns `/api` and strips it again before forwarding. Verbatim,
+  the request never matches the proxy, Vite serves `index.html` as an SPA fallback, and the call
+  fails with `Unexpected token '<', "<!doctype "... is not valid JSON` — verified against a real dev
+  server, which is how this was found.
+- An unused `import type { z } from "zod"` is dropped. backon emits it either way, and an unused
+  import still has to resolve, so it fails `bun run typecheck` on a frontend with no zod.
+
+The synced file is committed rather than gitignored, unlike backon's copy: a deploy builds the
+frontend on its own, with no backend checkout next to it to regenerate from.
+
 ## Requirements
 
 Bun >= 1.3.

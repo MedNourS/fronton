@@ -8,13 +8,41 @@
 // literal source and broke on `bun create fronton@latest`/`npx
 // create-fronton` with "Invalid or unexpected token". Fixed by matching
 // create-backon's src/cli.ts, which never had a shebang for this reason.
-import { log, outro } from "@clack/prompts";
+import { intro, log, outro } from "@clack/prompts";
 import { generateProject } from "./generate";
+import { syncApiClient } from "./sync-api";
 import { logScaffoldStart, promptForAnswers } from "./prompts";
+
+async function runSyncApi(): Promise<void> {
+  intro("create-fronton sync-api");
+  const { backend, outputPath, regenerated, exports, notes } = await syncApiClient(process.cwd());
+
+  log.success(
+    `Synced ${exports.length > 0 ? exports.join(", ") : "the API client"} from ../${backend.name}${
+      regenerated ? " (regenerated first)" : ""
+    } into src/lib/api.ts`
+  );
+  for (const note of notes) log.warn(note);
+  outro(
+    exports.length > 0
+      ? `Import it: import { ${exports[0]} } from "./lib/api";`
+      : "Nothing was exported — does the backend have any mounted methods yet?"
+  );
+}
 
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const positional = args.find((arg) => !arg.startsWith("-"));
+
+  // The one subcommand, so a project can't be named "sync-api" — same
+  // trade-off create-backon makes for its own subcommands, and worth it to
+  // keep `bunx create-fronton sync-api` working the way `bun run sync-api`
+  // in a generated project does.
+  if (positional === "sync-api") {
+    await runSyncApi();
+    return;
+  }
+
   // --yes/-y: take every default instead of prompting. @clack/prompts needs
   // a real TTY and throws ERR_TTY_INIT_FAILED without one, so this is what
   // makes the CLI usable from CI or any other non-interactive caller.
