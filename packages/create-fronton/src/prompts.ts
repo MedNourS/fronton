@@ -23,6 +23,7 @@ export const DEFAULT_ANSWERS: Omit<Answers, "projectName"> = {
   siteDescription: undefined,
   nativeTarget: "none",
   pwa: false,
+  routing: false,
 };
 
 /**
@@ -119,6 +120,18 @@ export async function promptForAnswers(providedName?: string, skipPrompts = fals
     process.exit(1);
   }
 
+  const routingAnswer = await confirm({
+    message: "Add routing? (react-router, pages in src/pages/)",
+    initialValue: true,
+  });
+
+  if (isCancel(routingAnswer)) {
+    cancel("Cancelled.");
+    process.exit(1);
+  }
+
+  const routing = routingAnswer;
+
   // Only worth asking when there's no native wrapper: Capacitor and Tauri
   // already produce an installed app serving its assets locally, so a
   // service worker precaching the same shell is a second caching layer that
@@ -145,6 +158,7 @@ export async function promptForAnswers(providedName?: string, skipPrompts = fals
     siteDescription,
     nativeTarget: nativeTarget as NativeTarget,
     pwa,
+    routing,
   };
 }
 

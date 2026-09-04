@@ -145,6 +145,43 @@ No backend detected? The project generates exactly the same way, just without th
 
 This is intentionally the extent of the backon integration for now — wiring (proxy, env, CORS guidance), not generated data-fetching hooks around backon's own `generate-client` output. See the [monorepo README](../../README.md#scope-for-now) for where that might go next.
 
+## Routing and pages
+
+Answer yes to "Add routing?" and the generated project gets react-router, an explicit route table at
+`src/routes.tsx`, and pages under `src/pages/`:
+
+```
+bun run add-page about        # -> src/pages/About.tsx at /about
+bun run add-page users/:id    # -> src/pages/UsersId.tsx at /users/:id
+bun run add-component button  # -> src/components/Button.tsx
+```
+
+`add-page` writes the component and inserts its lazy import and route entry into `src/routes.tsx`,
+above the catch-all, at the `fronton:pages` / `fronton:routes` markers. That second edit is the
+reason the command exists — it's the step that gets forgotten, and forgetting the `lazy()` wrapper
+specifically is how code-splitting quietly stops happening.
+
+`add-component` is a convention-keeper rather than a time-saver, and it's worth being honest about
+the difference: a component has no route entry to wire, so all it does is put the file in the same
+place with the same shape in every fronton project. Writing it by hand is fine.
+
+### Why an explicit table, not file-based routing
+
+File-based routing (`vite-plugin-pages`, generouted) makes a file in `src/pages/` into a route with
+no table at all, which is genuinely less to maintain — and for a long-lived project it's probably
+the better call. It loses on three counts here: it's another build plugin that can misbehave,
+routing moves into filename conventions you have to remember, and nothing answers "what routes exist"
+except the file tree.
+
+Its real advantage — a lazy chunk per page, so a first visit downloads only the route it landed on —
+isn't exclusive to it, and isn't given up here: every generated route is `React.lazy()`, and
+`add-page` writes new ones the same way. Verified on a real build: four pages come out as four
+separate chunks, and a first paint loads the landed route's chunk alone.
+
+Routing also adds an SPA fallback rewrite to `vercel.json`, without which a refresh or a shared deep
+link on `/about` 404s. (Vercel applies rewrites after the filesystem check, so it can't shadow the
+hashed assets.) The Hostinger `.htaccess` already did this job.
+
 ## Typed API client (`sync-api`)
 
 ```

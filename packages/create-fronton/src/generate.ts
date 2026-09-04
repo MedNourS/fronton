@@ -17,6 +17,7 @@ import {
 } from "./templates/base";
 import { renderCapacitorConfig, renderMobileWorkflow } from "./templates/mobile";
 import { PWA_ICON_192_BASE64, PWA_ICON_512_BASE64 } from "./templates/pwa";
+import { renderMainTsxWithRouter, renderNotFoundPage, renderRoutesTsx } from "./templates/router";
 import {
   ICON_PNG_BASE64,
   renderBuildRs,
@@ -86,6 +87,16 @@ export interface Answers {
    * caller that sets both.
    */
   pwa?: boolean;
+  /**
+   * Opt-in client-side routing: react-router, an explicit route table at
+   * src/routes.tsx, and page components under src/pages/. Optional and
+   * defaults to false, so an existing caller building an Answers object
+   * without it keeps today's flat single-page output.
+   *
+   * See templates/router.ts for why this is an explicit table rather than
+   * file-based routing, and why every page is generated lazy-loaded.
+   */
+  routing?: boolean;
 }
 
 async function write(path: string, contents: string | Buffer): Promise<void> {
@@ -134,6 +145,8 @@ export interface GenerateResult {
   backend?: BackonBackend;
   /** Whether PWA files were actually written — see Answers.pwa for when a requested one is ignored. */
   pwa: boolean;
+  /** Whether the router, route table and pages/ directory were generated. */
+  routing: boolean;
 }
 
 /**
@@ -163,26 +176,38 @@ export async function generateProject(answers: Answers, cwd: string = process.cw
   // See Answers.pwa: a native wrapper already ships its own assets locally,
   // so the two are mutually exclusive by construction, not by prompt order.
   const pwa = (answers.pwa ?? false) && nativeTarget === "none";
+  const routing = answers.routing ?? false;
 
   await ensureSafeToWrite(root);
 
   const backend = await detectBackonBackend(root);
 
   const files: Array<[string, string | Buffer]> = [
-    [join(root, "package.json"), renderPackageJson(packageName, nativeTarget, pwa, Boolean(backend))],
+    [join(root, "package.json"), renderPackageJson(packageName, nativeTarget, pwa, Boolean(backend), routing)],
     [join(root, "tsconfig.json"), renderTsconfig(nativeTarget)],
     [join(root, "index.html"), renderIndexHtml(packageName, description)],
     [join(root, "vite.config.ts"), renderViteConfig(backend, nativeTarget, pwa, packageName, description)],
     [join(root, ".gitignore"), renderGitignore(deployTarget, nativeTarget, pwa)],
     [join(root, ".env.example"), renderEnvExample(backend)],
-    [join(root, "src/main.tsx"), renderMainTsx()],
-    [join(root, "src/App.tsx"), renderAppTsx(backend)],
+    // With routing, the demo content becomes the Home *page* and main.tsx
+    // mounts the router instead of App directly — same content either way.
+    ...(routing
+      ? ([
+          [join(root, "src/main.tsx"), renderMainTsxWithRouter()],
+          [join(root, "src/routes.tsx"), renderRoutesTsx()],
+          [join(root, "src/pages/Home.tsx"), renderAppTsx(backend, true)],
+          [join(root, "src/pages/NotFound.tsx"), renderNotFoundPage()],
+        ] as Array<[string, string | Buffer]>)
+      : ([
+          [join(root, "src/main.tsx"), renderMainTsx()],
+          [join(root, "src/App.tsx"), renderAppTsx(backend)],
+        ] as Array<[string, string | Buffer]>)),
     [join(root, "src/index.css"), renderIndexCss(nativeTarget)],
-    [join(root, "README.md"), renderReadme(packageName, backend, deployTarget, nativeTarget, pwa)],
+    [join(root, "README.md"), renderReadme(packageName, backend, deployTarget, nativeTarget, pwa, routing)],
   ];
 
   if (deployTarget === "vercel") {
-    files.push([join(root, "vercel.json"), renderVercelJson()]);
+    files.push([join(root, "vercel.json"), renderVercelJson(routing)]);
   } else if (deployTarget === "hostinger") {
     // Lives in public/ so Vite copies it to dist/ verbatim on build — same
     // "files Vite copies straight through, untouched by Rollup" mechanism
@@ -224,5 +249,5 @@ export async function generateProject(answers: Answers, cwd: string = process.cw
     filesWritten.push(path);
   }
 
-  return { root, filesWritten, backend, pwa };
+  return { root, filesWritten, backend, pwa, routing };
 }

@@ -1,12 +1,14 @@
 import type { BackonBackend } from "../backon-detect";
 import type { DeployTarget, NativeTarget } from "../generate";
 import { renderPwaPlugin, renderPwaSection } from "./pwa";
+import { renderRoutingSection } from "./router";
 
 export function renderPackageJson(
   name: string,
   nativeTarget: NativeTarget = "none",
   pwa = false,
-  hasBackend = false
+  hasBackend = false,
+  routing = false
 ): string {
   const pkg = {
     name,
@@ -22,6 +24,8 @@ export function renderPackageJson(
       // create-backon uses for its own subcommands — shorter to remember
       // from inside the project than the full invocation.
       ...(hasBackend ? { "sync-api": "bunx create-fronton sync-api" } : {}),
+      ...(routing ? { "add-page": "bunx create-fronton add-page" } : {}),
+      "add-component": "bunx create-fronton add-component",
       ...(nativeTarget === "capacitor"
         ? {
             "cap:add:android": "cap add android",
@@ -36,6 +40,7 @@ export function renderPackageJson(
       clsx: "^2.1.1",
       react: "^19.2.8",
       "react-dom": "^19.2.8",
+      ...(routing ? { "react-router": "^8.3.1" } : {}),
       ...(nativeTarget === "capacitor" ? { "@capacitor/core": "^8.5.0" } : {}),
       ...(nativeTarget === "tauri"
         ? { "@tauri-apps/api": "^2.11.1", "@tauri-apps/plugin-opener": "^2.5.5" }
@@ -221,11 +226,20 @@ export default defineConfig({
 // manager detection to guesswork risks it reaching for npm/pnpm/yarn on a
 // project that only ever had a bun.lock committed — pinning both commands
 // keeps local dev and the deployed build using the same tool.
-export function renderVercelJson(): string {
+export function renderVercelJson(routing = false): string {
+  // With client-side routing, a deep link or a refresh on /about asks the
+  // host for a file that isn't there. Vercel applies rewrites only after
+  // the filesystem check, so this catch-all can't shadow the real assets in
+  // /assets — it only catches what would otherwise 404. Same job the
+  // Hostinger .htaccess does; omitted without routing, where nothing needs
+  // it.
+  const rewrites = routing
+    ? `,\n  "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]`
+    : "";
   return `{
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "installCommand": "bun install",
-  "buildCommand": "bun run build"
+  "buildCommand": "bun run build"${rewrites}
 }
 `;
 }
@@ -333,13 +347,18 @@ createRoot(document.getElementById("root")!).render(
 // project, not just fronton's own test suite), and, when a backon backend
 // was found, a real fetch through the wired-up dev proxy rather than a
 // placeholder claiming it works.
-export function renderAppTsx(backend: BackonBackend | undefined): string {
+export function renderAppTsx(backend: BackonBackend | undefined, asPage = false): string {
+  // With routing on, this same content is the Home *page* rather than the
+  // app root: a default export (React.lazy needs one) named Home instead of
+  // a named App export. Same demo either way — there's no reason for the
+  // two variants to drift.
+  const open = asPage ? "export default function Home()" : "export function App()";
   if (backend) {
     return `import clsx from "clsx";
 import { useEffect, useState } from "react";
 import { resolveApiBaseUrl } from "@mednours/fronton/client";
 
-export function App() {
+${open} {
   const [status, setStatus] = useState<"checking" | "up" | "down">("checking");
 
   useEffect(() => {
@@ -385,7 +404,7 @@ export function App() {
   return `import clsx from "clsx";
 import { useState } from "react";
 
-export function App() {
+${open} {
   const [active, setActive] = useState(false);
 
   return (
@@ -570,7 +589,8 @@ export function renderReadme(
   backend: BackonBackend | undefined,
   deployTarget: DeployTarget = "vercel",
   nativeTarget: NativeTarget = "none",
-  pwa = false
+  pwa = false,
+  routing = false
 ): string {
   const backendSection = backend
     ? `## Backend
@@ -663,6 +683,7 @@ instead, with nothing else attached to it. There's a third, \`@mednours/fronton/
 why it's kept off \`/client\`: importing an entry point should never oblige you to install
 something.
 ${backendSection}
+${routing ? renderRoutingSection(backend) : ""}
 ${pwa ? renderPwaSection() : ""}
 ${renderNativeSection(nativeTarget)}
 ${renderDeploySection(deployTarget)}

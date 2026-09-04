@@ -10,6 +10,8 @@
 // create-backon's src/cli.ts, which never had a shebang for this reason.
 import { intro, log, outro } from "@clack/prompts";
 import { generateProject } from "./generate";
+import { addComponent } from "./add-component";
+import { addPage } from "./add-page";
 import { syncApiClient } from "./sync-api";
 import { logScaffoldStart, promptForAnswers } from "./prompts";
 
@@ -30,16 +32,45 @@ async function runSyncApi(): Promise<void> {
   );
 }
 
+async function runAddPage(slug: string | undefined): Promise<void> {
+  if (!slug) {
+    throw new Error("Which page? e.g. `bun run add-page about`, `bun run add-page users/:id`.");
+  }
+  intro("create-fronton add-page");
+  const { componentName, routePath } = await addPage(slug, process.cwd());
+  log.success(`Created src/pages/${componentName}.tsx and routed it at ${routePath}`);
+  outro("It's lazy-loaded, so it ships as its own chunk.");
+}
+
+async function runAddComponent(name: string | undefined): Promise<void> {
+  if (!name) {
+    throw new Error("Which component? e.g. `bun run add-component button`.");
+  }
+  intro("create-fronton add-component");
+  const { componentName } = await addComponent(name, process.cwd());
+  log.success(`Created src/components/${componentName}.tsx`);
+  outro(`Import it: import { ${componentName} } from "../components/${componentName}";`);
+}
+
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const positional = args.find((arg) => !arg.startsWith("-"));
 
-  // The one subcommand, so a project can't be named "sync-api" — same
+  // Subcommands, so a project can't be named "sync-api", "add-page" or
+  // "add-component" — same
   // trade-off create-backon makes for its own subcommands, and worth it to
   // keep `bunx create-fronton sync-api` working the way `bun run sync-api`
   // in a generated project does.
   if (positional === "sync-api") {
     await runSyncApi();
+    return;
+  }
+  if (positional === "add-page") {
+    await runAddPage(args.filter((arg) => !arg.startsWith("-"))[1]);
+    return;
+  }
+  if (positional === "add-component") {
+    await runAddComponent(args.filter((arg) => !arg.startsWith("-"))[1]);
     return;
   }
 
@@ -52,13 +83,16 @@ async function main(): Promise<void> {
 
   logScaffoldStart(answers.projectName);
 
-  const { root, filesWritten, backend, pwa } = await generateProject(answers, process.cwd());
+  const { root, filesWritten, backend, pwa, routing } = await generateProject(answers, process.cwd());
 
   log.success(`Wrote ${filesWritten.length} files to ${root}`);
   if (backend) {
     log.info(`Found a backon backend at ../${backend.name} — dev server proxy wired to port ${backend.port}.`);
   } else {
     log.info("No sibling backon backend found — scaffolded without proxy wiring (see the README to add one later).");
+  }
+  if (routing) {
+    log.info("Routing added — `bun run add-page <name>` scaffolds a page and routes it.");
   }
   if (pwa) {
     log.info('PWA support added — see the README\'s "Installable app (PWA)" section for what to change before shipping.');
