@@ -16,6 +16,7 @@ import {
   renderViteConfig,
 } from "./templates/base";
 import { renderCapacitorConfig, renderMobileWorkflow } from "./templates/mobile";
+import { PWA_ICON_192_BASE64, PWA_ICON_512_BASE64 } from "./templates/pwa";
 import {
   ICON_PNG_BASE64,
   renderBuildRs,
@@ -70,6 +71,21 @@ export interface Answers {
    * external embedder) keeps today's behavior unchanged.
    */
   nativeTarget?: NativeTarget;
+  /**
+   * Opt-in PWA installability — a web manifest, generated icons, and a
+   * service worker that precaches the app shell, via vite-plugin-pwa. See
+   * templates/pwa.ts for exactly what this generates and what it
+   * deliberately leaves out.
+   *
+   * Only meaningful when `nativeTarget` is "none". A Capacitor or Tauri
+   * build is already an installed app loading its assets from local
+   * storage, so a service worker precaching that same shell adds a second
+   * caching layer with its own invalidation rules and buys nothing —
+   * generateProject() ignores this flag rather than honoring it when a
+   * native target is set, so the two can never be wired in together by a
+   * caller that sets both.
+   */
+  pwa?: boolean;
 }
 
 async function write(path: string, contents: string | Buffer): Promise<void> {
@@ -116,6 +132,8 @@ export interface GenerateResult {
   root: string;
   filesWritten: string[];
   backend?: BackonBackend;
+  /** Whether PWA files were actually written — see Answers.pwa for when a requested one is ignored. */
+  pwa: boolean;
 }
 
 /**
@@ -142,22 +160,25 @@ export async function generateProject(answers: Answers, cwd: string = process.cw
   const deployTarget = answers.deployTarget ?? "vercel";
   const description = answers.siteDescription?.trim() || `${packageName} — built with fronton.`;
   const nativeTarget = answers.nativeTarget ?? "none";
+  // See Answers.pwa: a native wrapper already ships its own assets locally,
+  // so the two are mutually exclusive by construction, not by prompt order.
+  const pwa = (answers.pwa ?? false) && nativeTarget === "none";
 
   await ensureSafeToWrite(root);
 
   const backend = await detectBackonBackend(root);
 
   const files: Array<[string, string | Buffer]> = [
-    [join(root, "package.json"), renderPackageJson(packageName, nativeTarget)],
+    [join(root, "package.json"), renderPackageJson(packageName, nativeTarget, pwa)],
     [join(root, "tsconfig.json"), renderTsconfig(nativeTarget)],
     [join(root, "index.html"), renderIndexHtml(packageName, description)],
-    [join(root, "vite.config.ts"), renderViteConfig(backend, nativeTarget)],
-    [join(root, ".gitignore"), renderGitignore(deployTarget, nativeTarget)],
+    [join(root, "vite.config.ts"), renderViteConfig(backend, nativeTarget, pwa, packageName, description)],
+    [join(root, ".gitignore"), renderGitignore(deployTarget, nativeTarget, pwa)],
     [join(root, ".env.example"), renderEnvExample(backend)],
     [join(root, "src/main.tsx"), renderMainTsx()],
     [join(root, "src/App.tsx"), renderAppTsx(backend)],
     [join(root, "src/index.css"), renderIndexCss(nativeTarget)],
-    [join(root, "README.md"), renderReadme(packageName, backend, deployTarget, nativeTarget)],
+    [join(root, "README.md"), renderReadme(packageName, backend, deployTarget, nativeTarget, pwa)],
   ];
 
   if (deployTarget === "vercel") {
@@ -170,6 +191,15 @@ export async function generateProject(answers: Answers, cwd: string = process.cw
     // static hosts like Hostinger need this file sitting right next to the
     // built index.html, not bundled into anything.
     files.push([join(root, "public/.htaccess"), renderHtaccess()]);
+  }
+
+  if (pwa) {
+    // public/, so Vite copies them into dist/ untouched and the manifest's
+    // root-relative icon paths resolve — the same passthrough mechanism
+    // public/.htaccess relies on. Real PNG bytes:
+    // Chrome won't offer to install an app whose icons don't fetch.
+    files.push([join(root, "public/icon-192.png"), Buffer.from(PWA_ICON_192_BASE64, "base64")]);
+    files.push([join(root, "public/icon-512.png"), Buffer.from(PWA_ICON_512_BASE64, "base64")]);
   }
 
   if (nativeTarget === "capacitor") {
@@ -194,5 +224,5 @@ export async function generateProject(answers: Answers, cwd: string = process.cw
     filesWritten.push(path);
   }
 
-  return { root, filesWritten, backend };
+  return { root, filesWritten, backend, pwa };
 }

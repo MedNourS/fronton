@@ -1,7 +1,8 @@
 import type { BackonBackend } from "../backon-detect";
 import type { DeployTarget, NativeTarget } from "../generate";
+import { renderPwaPlugin, renderPwaSection } from "./pwa";
 
-export function renderPackageJson(name: string, nativeTarget: NativeTarget = "none"): string {
+export function renderPackageJson(name: string, nativeTarget: NativeTarget = "none", pwa = false): string {
   const pkg = {
     name,
     private: true,
@@ -42,6 +43,7 @@ export function renderPackageJson(name: string, nativeTarget: NativeTarget = "no
       vite: "^8.2.1",
       ...(nativeTarget === "capacitor" ? { "@capacitor/android": "^8.5.0", "@capacitor/cli": "^8.5.0" } : {}),
       ...(nativeTarget === "tauri" ? { "@tauri-apps/cli": "^2.11.4" } : {}),
+      ...(pwa ? { "vite-plugin-pwa": "^1.3.0" } : {}),
     },
   };
   return `${JSON.stringify(pkg, null, 2)}\n`;
@@ -132,8 +134,15 @@ export function renderIndexHtml(projectName: string, description: string): strin
 // directly (obfuscateTailwind({ enabled: false }) or removing the
 // frontonCompression() line) — there's no separate config flag for it,
 // on purpose: this file *is* the config.
-export function renderViteConfig(backend: BackonBackend | undefined, nativeTarget: NativeTarget = "none"): string {
+export function renderViteConfig(
+  backend: BackonBackend | undefined,
+  nativeTarget: NativeTarget = "none",
+  pwa = false,
+  projectName = "app",
+  description = ""
+): string {
   const backonImport = backend ? ", backonProxy" : "";
+  const pwaImport = pwa ? '\nimport { VitePWA } from "vite-plugin-pwa";' : "";
 
   // Capacitor's WebView loads the built app from a file:// origin, not
   // from a web server root — Vite's default root-absolute asset URLs
@@ -177,13 +186,24 @@ export function renderViteConfig(backend: BackonBackend | undefined, nativeTarge
   const server = serverProps.length > 0 ? `\n  server: {\n${serverProps.join(",\n")},\n  },` : "";
   const clearScreen = nativeTarget === "tauri" ? "\n  clearScreen: false," : "";
 
+  // VitePWA goes last: it needs to see the final asset list to precache it,
+  // and obfuscateTailwind/frontonCompression both rewrite or add output
+  // files. Ordering it earlier precaches names that no longer exist.
+  // With the PWA block in it, the plugin list is far too long for one line,
+  // so it breaks across lines instead — and the block itself is indented to
+  // sit correctly at that depth.
+  const basePlugins = `react(), tailwindcss(), obfuscateTailwind(), frontonCompression()`;
+  const plugins = pwa
+    ? `[\n    ${basePlugins},\n    ${renderPwaPlugin(projectName, description)},\n  ]`
+    : `[${basePlugins}]`;
+
   return `import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vite";
+import { defineConfig } from "vite";${pwaImport}
 import { frontonCompression, obfuscateTailwind${backonImport} } from "@mednours/fronton";
 ${tauriPreamble}
 export default defineConfig({
-  plugins: [react(), tailwindcss(), obfuscateTailwind(), frontonCompression()],${base}${clearScreen}${server}
+  plugins: ${plugins},${base}${clearScreen}${server}
 });
 `;
 }
@@ -201,8 +221,14 @@ export function renderVercelJson(): string {
 `;
 }
 
-export function renderGitignore(deployTarget: DeployTarget = "vercel", nativeTarget: NativeTarget = "none"): string {
+export function renderGitignore(
+  deployTarget: DeployTarget = "vercel",
+  nativeTarget: NativeTarget = "none",
+  pwa = false
+): string {
   const vercelLine = deployTarget === "vercel" ? "\n.vercel" : "";
+  // vite-plugin-pwa's dev-mode output directory — build output, never source.
+  const pwaLines = pwa ? "\ndev-dist/" : "";
   // android/ itself is meant to be committed, same as any real Capacitor
   // project — it's where a custom native plugin would eventually live, not
   // just disposable build output — so only the machine-specific/generated
@@ -238,7 +264,7 @@ src-tauri/gen/android/.cxx/`
 dist/
 *.log
 .env
-.env.local${vercelLine}${capacitorLines}${tauriLines}
+.env.local${vercelLine}${pwaLines}${capacitorLines}${tauriLines}
 `;
 }
 
@@ -534,7 +560,8 @@ export function renderReadme(
   projectName: string,
   backend: BackonBackend | undefined,
   deployTarget: DeployTarget = "vercel",
-  nativeTarget: NativeTarget = "none"
+  nativeTarget: NativeTarget = "none",
+  pwa = false
 ): string {
   const backendSection = backend
     ? `## Backend
@@ -604,6 +631,7 @@ instead, with nothing else attached to it. There's a third, \`@mednours/fronton/
 why it's kept off \`/client\`: importing an entry point should never oblige you to install
 something.
 ${backendSection}
+${pwa ? renderPwaSection() : ""}
 ${renderNativeSection(nativeTarget)}
 ${renderDeploySection(deployTarget)}
 ## Requirements

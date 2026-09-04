@@ -24,13 +24,16 @@ async function main(): Promise<void> {
 
   logScaffoldStart(answers.projectName);
 
-  const { root, filesWritten, backend } = await generateProject(answers, process.cwd());
+  const { root, filesWritten, backend, pwa } = await generateProject(answers, process.cwd());
 
   log.success(`Wrote ${filesWritten.length} files to ${root}`);
   if (backend) {
     log.info(`Found a backon backend at ../${backend.name} — dev server proxy wired to port ${backend.port}.`);
   } else {
     log.info("No sibling backon backend found — scaffolded without proxy wiring (see the README to add one later).");
+  }
+  if (pwa) {
+    log.info('PWA support added — see the README\'s "Installable app (PWA)" section for what to change before shipping.');
   }
   if (answers.nativeTarget === "capacitor") {
     log.info('Mobile app support added (Capacitor/Android) — see the README\'s "Mobile (Capacitor)" section for next steps.');

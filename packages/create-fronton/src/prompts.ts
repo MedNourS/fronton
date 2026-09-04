@@ -1,4 +1,4 @@
-import { cancel, intro, isCancel, log, select, text } from "@clack/prompts";
+import { cancel, confirm, intro, isCancel, log, select, text } from "@clack/prompts";
 import type { Answers, DeployTarget, NativeTarget } from "./generate";
 
 const NAME_PATTERN = /^[a-z0-9][a-z0-9-_]*$/;
@@ -22,6 +22,7 @@ export const DEFAULT_ANSWERS: Omit<Answers, "projectName"> = {
   deployTarget: "vercel",
   siteDescription: undefined,
   nativeTarget: "none",
+  pwa: false,
 };
 
 /**
@@ -118,11 +119,32 @@ export async function promptForAnswers(providedName?: string, skipPrompts = fals
     process.exit(1);
   }
 
+  // Only worth asking when there's no native wrapper: Capacitor and Tauri
+  // already produce an installed app serving its assets locally, so a
+  // service worker precaching the same shell is a second caching layer that
+  // buys nothing. generateProject() enforces this too, so an embedder
+  // setting both doesn't get a half-wired project.
+  let pwa = false;
+  if (nativeTarget === "none") {
+    const answer = await confirm({
+      message: "Make it installable as a PWA? (web manifest + service worker)",
+      initialValue: false,
+    });
+
+    if (isCancel(answer)) {
+      cancel("Cancelled.");
+      process.exit(1);
+    }
+
+    pwa = answer;
+  }
+
   return {
     projectName,
     deployTarget: deployTarget as DeployTarget,
     siteDescription,
     nativeTarget: nativeTarget as NativeTarget,
+    pwa,
   };
 }
 

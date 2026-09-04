@@ -61,6 +61,26 @@ None of this is hard-locked into the generated code — it's all just the starti
 
 Not wired in by default: `@mednours/fronton` also ships `compressImages()` and `compressVideos()` (sharp and ffmpeg-based build-time media compression). They're left out of the generated `vite.config.ts` on purpose — their dependencies are large native binaries most projects have no use for — see [`@mednours/fronton`](../fronton)'s README for how to add either one.
 
+## Installable web app (PWA)
+
+Answer yes to "Make it installable as a PWA?" and the generated project gets
+[vite-plugin-pwa](https://vite-pwa-org.netlify.app/) wired in: a web manifest built from the project
+name and description you gave, placeholder icons at `public/icon-192.png` and `public/icon-512.png`,
+and a service worker that precaches the built app shell. `bun run build` produces `sw.js` and
+`manifest.webmanifest` alongside the usual output; nothing else to configure.
+
+What it deliberately doesn't do: push notifications, background sync, or runtime caching of API
+responses. The last one especially is a decision about *your* backend's data — cache the wrong
+endpoint and you serve stale responses with no obvious cause — so `vite.config.ts` is left as the
+place to add a `workbox.runtimeCaching` rule when you actually know what you want.
+
+Updates use `registerType: "prompt"`, so a newly deployed version waits rather than reloading the
+page under someone mid-task. The generated README shows how to surface that prompt.
+
+This question is only asked when you haven't picked a native wrapper below: Capacitor and Tauri
+already produce an installed app loading its assets locally, so a service worker precaching the same
+shell is a second caching layer that buys nothing.
+
 ## Native app wrappers (Capacitor / Tauri)
 
 A fourth question — "Add a native app wrapper?" — is always asked too: none (the default), Capacitor, or Tauri. The two aren't offered as a combined "pick several" choice on purpose — see `templates/mobile.ts` and `templates/tauri.ts`'s own header comments for why each is scoped the way it is, and pick whichever fits: Capacitor if you only need Android and want the smaller, JS-only footprint; Tauri if you want desktop too (macOS/Linux/Windows) from the same codebase, and don't mind Rust being part of the project.
