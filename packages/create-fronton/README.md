@@ -40,13 +40,23 @@ my-app/
 
 Picking "other / not sure yet" skips both — no host-specific file, just a README pointer to build `dist/` and deploy it wherever you land.
 
-To skip every question and take the defaults (Vercel, no description, no native wrapper), pass `--yes`:
+Every question also has a flag, so a project can be scaffolded with no prompt at all:
 
 ```
-bunx create-fronton my-app --yes
+bunx create-fronton my-app --yes --routing --pwa
+bunx create-fronton my-app --yes --deploy=hostinger --native=tauri --description="A thing"
+bunx create-fronton my-app --routing          # answer routing, still be asked the rest
 ```
 
-The prompts need a real TTY — [`@clack/prompts`](https://github.com/bombshell-dev/clack) throws `ERR_TTY_INIT_FAILED` without one — so `--yes` is what makes this usable from CI, a container build, or any other script. A project name is required in that mode, since there's nothing to prompt.
+`--routing`, `--pwa` and `--compiler` each have a `--no-` form; `--deploy` takes
+`vercel|hostinger|other` and `--native` takes `none|capacitor|tauri`. A flag answers its own
+question; `--yes` answers everything left with the default. A project name is required whenever
+`--yes` is used, since there's nothing to prompt.
+
+The prompts need a real TTY — [`@clack/prompts`](https://github.com/bombshell-dev/clack) throws
+`ERR_TTY_INIT_FAILED` without one — which is what all of this is for. `--yes` on its own wasn't
+enough: routing defaults to off, so there was no way to scaffold a routed project non-interactively
+without bypassing the CLI entirely.
 
 `index.html` always gets the full title/description/Open Graph/Twitter card block, not just Vercel/Hostinger-conditional files — checked against six real fronton-adjacent projects, five of which hand-write 13-16 of these tags with no helper library, so it's the one piece of boilerplate worth generating regardless of deploy target. `og:image`/`twitter:image` point at `/og-image.png`, which doesn't exist yet — add a real 1200x630 image at `public/og-image.png` once you have one.
 

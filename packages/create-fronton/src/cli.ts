@@ -11,6 +11,7 @@
 import { intro, log, outro } from "@clack/prompts";
 import { generateProject } from "./generate";
 import { addComponent } from "./add-component";
+import { parseFlags } from "./flags";
 import { runDoctor } from "./doctor";
 import { addPage } from "./add-page";
 import { syncApiClient } from "./sync-api";
@@ -72,8 +73,11 @@ async function runDoctorCommand(): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  const args = process.argv.slice(2);
-  const positional = args.find((arg) => !arg.startsWith("-"));
+  // Flags answer scaffold questions directly; --yes takes the default for
+  // whatever they didn't answer. @clack/prompts needs a real TTY and throws
+  // ERR_TTY_INIT_FAILED without one, so between them this is what makes the
+  // CLI usable from CI or any other non-interactive caller.
+  const { overrides, skipPrompts, positional, secondPositional } = parseFlags(process.argv.slice(2));
 
   // Subcommands, so a project can't be named "sync-api", "add-page",
   // "add-component" or "doctor" — same
@@ -85,11 +89,11 @@ async function main(): Promise<void> {
     return;
   }
   if (positional === "add-page") {
-    await runAddPage(args.filter((arg) => !arg.startsWith("-"))[1]);
+    await runAddPage(secondPositional);
     return;
   }
   if (positional === "add-component") {
-    await runAddComponent(args.filter((arg) => !arg.startsWith("-"))[1]);
+    await runAddComponent(secondPositional);
     return;
   }
   if (positional === "doctor") {
@@ -97,12 +101,7 @@ async function main(): Promise<void> {
     return;
   }
 
-  // --yes/-y: take every default instead of prompting. @clack/prompts needs
-  // a real TTY and throws ERR_TTY_INIT_FAILED without one, so this is what
-  // makes the CLI usable from CI or any other non-interactive caller.
-  const skipPrompts = args.includes("--yes") || args.includes("-y");
-
-  const answers = await promptForAnswers(positional, skipPrompts);
+  const answers = await promptForAnswers(positional, skipPrompts, overrides);
 
   logScaffoldStart(answers.projectName);
 

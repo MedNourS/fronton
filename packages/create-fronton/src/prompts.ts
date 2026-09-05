@@ -42,14 +42,23 @@ export const DEFAULT_ANSWERS: Omit<Answers, "projectName"> = {
  * a scripted scaffold, a container build — otherwise has no way to run this
  * at all. A project name is required in that mode, since there's no sane
  * default for it and nobody to ask.
+ *
+ * `overrides` carries answers given as flags (see flags.ts). Each one skips
+ * its own question, whether or not `--yes` was passed — so
+ * `--routing --yes` is a fully non-interactive routed scaffold, which
+ * `--yes` alone could not produce, since routing defaults to off.
  */
-export async function promptForAnswers(providedName?: string, skipPrompts = false): Promise<Answers> {
+export async function promptForAnswers(
+  providedName?: string,
+  skipPrompts = false,
+  overrides: Partial<Omit<Answers, "projectName">> = {}
+): Promise<Answers> {
   if (skipPrompts) {
     const invalid = validateProjectName(providedName);
     if (invalid) {
       throw new Error(`${invalid} With --yes there's no prompt to fall back on: pass one, e.g. \`create-fronton my-app --yes\`.`);
     }
-    return { projectName: providedName as string, ...DEFAULT_ANSWERS };
+    return { projectName: providedName as string, ...DEFAULT_ANSWERS, ...overrides };
   }
 
   intro("create-fronton");
@@ -70,7 +79,8 @@ export async function promptForAnswers(providedName?: string, skipPrompts = fals
     projectName = answer;
   }
 
-  const deployTarget = await select({
+  let deployTarget: DeployTarget | symbol | undefined = overrides.deployTarget;
+  if (deployTarget === undefined) deployTarget = await select({
     message: "Where's this deploying?",
     options: [
       { value: "vercel", label: "Vercel", hint: "adds vercel.json — zero-config deploy" },
@@ -88,7 +98,8 @@ export async function promptForAnswers(providedName?: string, skipPrompts = fals
     process.exit(1);
   }
 
-  const siteDescription = await text({
+  let siteDescription: string | symbol | undefined = overrides.siteDescription;
+  if (siteDescription === undefined) siteDescription = await text({
     message: "One-line site description (for SEO / social previews)",
     placeholder: "leave blank to fill in later",
   });
@@ -98,7 +109,8 @@ export async function promptForAnswers(providedName?: string, skipPrompts = fals
     process.exit(1);
   }
 
-  const nativeTarget = await select({
+  let nativeTarget: NativeTarget | symbol | undefined = overrides.nativeTarget;
+  if (nativeTarget === undefined) nativeTarget = await select({
     message: "Add a native app wrapper?",
     initialValue: "none",
     options: [
@@ -121,7 +133,7 @@ export async function promptForAnswers(providedName?: string, skipPrompts = fals
     process.exit(1);
   }
 
-  const routingAnswer = await confirm({
+  const routingAnswer = overrides.routing ?? await confirm({
     message: "Add routing? (react-router, pages in src/pages/)",
     initialValue: true,
   });
@@ -133,7 +145,7 @@ export async function promptForAnswers(providedName?: string, skipPrompts = fals
 
   const routing = routingAnswer;
 
-  const compilerAnswer = await confirm({
+  const compilerAnswer = overrides.compiler ?? await confirm({
     message: "Enable React Compiler? (auto-memoization, no hand-written memo/useCallback)",
     initialValue: false,
   });
@@ -152,7 +164,7 @@ export async function promptForAnswers(providedName?: string, skipPrompts = fals
   // setting both doesn't get a half-wired project.
   let pwa = false;
   if (nativeTarget === "none") {
-    const answer = await confirm({
+    const answer = overrides.pwa ?? await confirm({
       message: "Make it installable as a PWA? (web manifest + service worker)",
       initialValue: false,
     });

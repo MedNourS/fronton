@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.0
+
+- Added a flag for every scaffold question: `--routing`, `--pwa`, `--compiler` (each with a `--no-` form), `--deploy=vercel|hostinger|other`, `--native=none|capacitor|tauri`, `--description=<text>`. A flag answers its own question and skips that prompt; `--yes` answers everything left with the default. This closes a real gap in 0.7.0: `--yes` alone took the defaults for everything, and routing defaults to off, so there was no way at all to scaffold a routed project without a TTY — any CI job or script that wanted one had to bypass the CLI and call `generateProject()` directly. Found while using the CLI for real rather than by reading it.
+
 ## 0.7.0
 
 - Every generated project now gets an error boundary at `src/components/shared/ErrorBoundary.tsx`, wrapped around the app outside `Suspense`. Since every route is lazily imported, deploying while a tab is open leaves that tab requesting chunk filenames that no longer exist — the import rejects, throws during render, and React unmounts the tree. Verified against a real build by 404ing one chunk: a completely blank body with only `Failed to fetch dynamically imported module` in the console. The boundary recognises that case specifically, says a new version was deployed and offers a reload; verified fixed the same way. It never reloads automatically, because a chunk missing for any other reason would become an unbreakable refresh loop.
