@@ -40,7 +40,7 @@ export function renderPackageJson(
       ...(nativeTarget === "tauri" ? { tauri: "tauri" } : {}),
     },
     dependencies: {
-      "@mednours/fronton": "^0.3.0",
+      "@mednours/fronton": "^0.4.0",
       clsx: "^2.1.1",
       react: "^19.3.1",
       "react-dom": "^19.3.1",

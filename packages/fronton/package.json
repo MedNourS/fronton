@@ -1,6 +1,6 @@
 {
   "name": "@mednours/fronton",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
   "description": "Opinionated runtime pieces for fronton-scaffolded Vite projects — Tailwind class obfuscation, gzip/brotli compression, and backon API wiring.",
   "license": "MIT",
