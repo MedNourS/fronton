@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { detectBackonBackend } from "./backon-detect";
+import { BACKEND_URL_PLACEHOLDER } from "./templates/base";
 
 /**
  * Checks the handful of things that go wrong in a fronton project without
@@ -158,6 +159,19 @@ export async function runDoctor(cwd: string = process.cwd()): Promise<DoctorRepo
       status: "info",
       label: "env",
       detail: "VITE_API_BASE_URL is set locally, which overrides the dev proxy. Leave it empty unless you're pointing at a deployed backend.",
+    });
+  }
+
+  // The /api rewrite in vercel.json ships pointing at a placeholder host
+  // that never resolves. Left in place, every API call fails in production
+  // while working fine locally through the dev proxy, which only shows up
+  // after a deploy.
+  const vercelJson = await readIfPresent(join(cwd, "vercel.json"));
+  if (vercelJson?.includes(BACKEND_URL_PLACEHOLDER)) {
+    checks.push({
+      status: "warn",
+      label: "vercel.json",
+      detail: `The /api rewrite still points at ${BACKEND_URL_PLACEHOLDER}. Replace it with your deployed backend's URL, or API calls will fail in production.`,
     });
   }
 

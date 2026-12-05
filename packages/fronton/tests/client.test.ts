@@ -19,9 +19,15 @@ describe("resolveApiBaseUrl", () => {
 // hadn't installed `motion` — including every create-fronton scaffold with a
 // detected backon backend, whose App.tsx imports resolveApiBaseUrl from here.
 describe("the /client entry point's dependency surface", () => {
-  it("exports resolveApiBaseUrl and nothing that pulls in `motion`", async () => {
+  it("exports only browser-safe client helpers and nothing that pulls in `motion`", async () => {
     const mod = await import("../src/client");
-    expect(Object.keys(mod).sort()).toEqual(["resolveApiBaseUrl"]);
+    expect(Object.keys(mod).sort()).toEqual([
+      "ApiError",
+      "createApiClient",
+      "createPrefetchHandlers",
+      "preloadChunk",
+      "resolveApiBaseUrl",
+    ]);
   });
 
   it("has no import of motion anywhere in its source", async () => {

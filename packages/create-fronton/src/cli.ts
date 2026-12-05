@@ -8,7 +8,10 @@
 // literal source and broke on `bun create fronton@latest`/`npx
 // create-fronton` with "Invalid or unexpected token". Fixed by matching
 // create-backon's src/cli.ts, which never had a shebang for this reason.
-import { intro, log, outro } from "@clack/prompts";
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { confirm, intro, isCancel, log, outro, select, text } from "@clack/prompts";
+import { detectBackonBackend } from "./backon-detect";
 import { generateProject } from "./generate";
 import { addComponent } from "./add-component";
 import { parseFlags } from "./flags";
@@ -16,6 +19,8 @@ import { runDoctor } from "./doctor";
 import { addPage } from "./add-page";
 import { syncApiClient } from "./sync-api";
 import { logScaffoldStart, promptForAnswers } from "./prompts";
+import { BACKEND_URL_PLACEHOLDER } from "./templates/base";
+import { listProjectComponents, parseRoutesSummary, readProjectName, runFrontonStudioTui } from "./tui";
 
 async function runSyncApi(): Promise<void> {
   intro("create-fronton sync-api");
@@ -72,6 +77,141 @@ async function runDoctorCommand(): Promise<void> {
   );
 }
 
+async function promptSetVercelBackendUrl(cwd: string): Promise<string | void> {
+  const vercelPath = join(cwd, "vercel.json");
+  let contents: string;
+  try {
+    contents = await readFile(vercelPath, "utf-8");
+  } catch {
+    log.info("No vercel.json found here.");
+    return;
+  }
+  if (!contents.includes(BACKEND_URL_PLACEHOLDER)) {
+    log.info("vercel.json has no placeholder URL left to replace.");
+    return;
+  }
+  const url = await text({
+    message: "Deployed backend URL (no trailing slash)",
+    placeholder: "https://my-api.vercel.app",
+    validate: (value) => {
+      if (!value) return "Required.";
+      try {
+        const parsed = new URL(value);
+        if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return "Must start with https:// or http://";
+        return undefined;
+      } catch {
+        return "Enter a valid URL (e.g. https://my-api.vercel.app).";
+      }
+    },
+  });
+  if (isCancel(url)) return;
+  const clean = url.replace(/\/+$/, "");
+  await writeFile(vercelPath, contents.replaceAll(BACKEND_URL_PLACEHOLDER, clean));
+  return `Updated vercel.json -> ${clean}`;
+}
+
+async function runStudioCommand(): Promise<void> {
+  const cwd = process.cwd();
+  const loadSnapshot = async () => {
+    const [projectName, backend, components, doctorReport] = await Promise.all([
+      readProjectName(cwd),
+      detectBackonBackend(cwd),
+      listProjectComponents(cwd),
+      runDoctor(cwd),
+    ]);
+    let routingEnabled = false;
+    let pages: ReturnType<typeof parseRoutesSummary> = [];
+    try {
+      const routesSource = await readFile(join(cwd, "src", "routes.tsx"), "utf-8");
+      routingEnabled = true;
+      pages = parseRoutesSummary(routesSource);
+    } catch {
+      routingEnabled = false;
+    }
+    let hasVercelPlaceholder = false;
+    try {
+      const vercel = await readFile(join(cwd, "vercel.json"), "utf-8");
+      hasVercelPlaceholder = vercel.includes(BACKEND_URL_PLACEHOLDER);
+    } catch {
+      hasVercelPlaceholder = false;
+    }
+    return {
+      root: cwd,
+      projectName,
+      routingEnabled,
+      pages,
+      components,
+      backend,
+      hasVercelPlaceholder,
+      checks: doctorReport.checks,
+      healthy: doctorReport.healthy,
+    };
+  };
+
+  const interactiveAddPage = async () => {
+    const slug = await text({
+      message: "New page route slug",
+      placeholder: "e.g. about or users/:id",
+      validate: (value) => (!value ? "Required." : undefined),
+    });
+    if (isCancel(slug)) return;
+    const res = await addPage(slug, cwd);
+    return `Added ${res.routePath} (${res.componentName})`;
+  };
+
+  const interactiveAddComponent = async () => {
+    const name = await text({
+      message: "Component name (or group/name)",
+      placeholder: "e.g. shared/Button",
+      validate: (value) => (!value ? "Required." : undefined),
+    });
+    if (isCancel(name)) return;
+    const res = await addComponent(name, cwd);
+    return `Added src/components/${res.group}/${res.componentName}.tsx`;
+  };
+
+  const interactiveSyncApi = async () => {
+    const res = await syncApiClient(cwd);
+    return `Synced ${res.exports.length} endpoint(s) from ../${res.backend.name}`;
+  };
+
+  if (process.stdin.isTTY && process.stdout.isTTY) {
+    await runFrontonStudioTui({
+      loadSnapshot,
+      addPage: interactiveAddPage,
+      addComponent: interactiveAddComponent,
+      syncApi: interactiveSyncApi,
+      setVercelBackendUrl: () => promptSetVercelBackendUrl(cwd),
+    });
+    return;
+  }
+
+  intro("create-fronton studio");
+  while (true) {
+    const snap = await loadSnapshot();
+    const action = await select({
+      message: `${snap.projectName} (${snap.pages.length} pages, ${snap.components.length} components)`,
+      options: [
+        { value: "add-page", label: "Add a page" },
+        { value: "add-component", label: "Add a component" },
+        { value: "sync-api", label: "Sync API client from backon" },
+        { value: "doctor", label: "Run doctor checks" },
+        { value: "vercel", label: "Set Vercel backend URL" },
+        { value: "exit", label: "Exit" },
+      ],
+    });
+    if (isCancel(action) || action === "exit") break;
+    if (action === "add-page") await interactiveAddPage();
+    else if (action === "add-component") await interactiveAddComponent();
+    else if (action === "sync-api") await interactiveSyncApi();
+    else if (action === "doctor") await runDoctorCommand();
+    else if (action === "vercel") await promptSetVercelBackendUrl(cwd);
+    const cont = await confirm({ message: "Continue in studio?", initialValue: true });
+    if (isCancel(cont) || !cont) break;
+  }
+  outro("Done.");
+}
+
 async function main(): Promise<void> {
   // Flags answer scaffold questions directly; --yes takes the default for
   // whatever they didn't answer. @clack/prompts needs a real TTY and throws
@@ -98,6 +238,10 @@ async function main(): Promise<void> {
   }
   if (positional === "doctor") {
     await runDoctorCommand();
+    return;
+  }
+  if (positional === "studio" || positional === "project") {
+    await runStudioCommand();
     return;
   }
 

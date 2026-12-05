@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runDoctor } from "../src/doctor";
 import { generateProject } from "../src/generate";
+import { BACKEND_URL_PLACEHOLDER } from "../src/templates/base";
 
 const cleanupDirs: string[] = [];
 afterEach(async () => {
@@ -105,6 +106,9 @@ describe("lint config", () => {
 describe("doctor", () => {
   it("reports a healthy project cleanly", async () => {
     const { root } = await project({ backend: {} });
+    const vercelPath = join(root, "vercel.json");
+    const vercel = await readFile(vercelPath, "utf-8");
+    await writeFile(vercelPath, vercel.replace(BACKEND_URL_PLACEHOLDER, "https://api.example.com"));
     const { checks, healthy } = await runDoctor(root);
     expect(healthy).toBe(true);
     expect(find(checks, "proxy")?.status).toBe("ok");

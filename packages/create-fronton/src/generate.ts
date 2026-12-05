@@ -228,7 +228,7 @@ export async function generateProject(answers: Answers, cwd: string = process.cw
   ];
 
   if (deployTarget === "vercel") {
-    files.push([join(root, "vercel.json"), renderVercelJson(routing)]);
+    files.push([join(root, "vercel.json"), renderVercelJson(routing, backend)]);
   } else if (deployTarget === "hostinger") {
     // Lives in public/ so Vite copies it to dist/ verbatim on build — same
     // "files Vite copies straight through, untouched by Rollup" mechanism

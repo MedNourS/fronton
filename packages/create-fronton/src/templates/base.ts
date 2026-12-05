@@ -23,6 +23,7 @@ export function renderPackageJson(
       typecheck: "tsc --noEmit",
       lint: "oxlint",
       doctor: "bunx create-fronton doctor",
+      studio: "bunx create-fronton studio",
       // Thin alias over `bunx create-fronton sync-api`, same convention
       // create-backon uses for its own subcommands — shorter to remember
       // from inside the project than the full invocation.
@@ -41,24 +42,24 @@ export function renderPackageJson(
     dependencies: {
       "@mednours/fronton": "^0.3.0",
       clsx: "^2.1.1",
-      react: "^19.2.8",
-      "react-dom": "^19.2.8",
-      ...(routing ? { "react-router": "^8.3.1" } : {}),
+      react: "^19.3.1",
+      "react-dom": "^19.3.1",
+      ...(routing ? { "react-router": "^8.5.3" } : {}),
       ...(nativeTarget === "capacitor" ? { "@capacitor/core": "^8.5.0" } : {}),
       ...(nativeTarget === "tauri"
         ? { "@tauri-apps/api": "^2.11.1", "@tauri-apps/plugin-opener": "^2.5.5" }
         : {}),
     },
     devDependencies: {
-      "@tailwindcss/vite": "^4.3.3",
+      "@tailwindcss/vite": "^4.3.5",
       "@types/bun": "latest",
-      "@types/react": "^19.2.18",
-      "@types/react-dom": "^19.2.4",
-      "@vitejs/plugin-react": "^6.0.5",
-      tailwindcss: "^4.3.3",
-      oxlint: "^1.81.0",
+      "@types/react": "^19.3.3",
+      "@types/react-dom": "^19.3.0",
+      "@vitejs/plugin-react": "^6.3.1",
+      tailwindcss: "^4.3.5",
+      oxlint: "^1.96.0",
       typescript: "^7.0.2",
-      vite: "^8.2.1",
+      vite: "^8.4.1",
       ...(nativeTarget === "capacitor" ? { "@capacitor/android": "^8.5.0", "@capacitor/cli": "^8.5.0" } : {}),
       ...(nativeTarget === "tauri" ? { "@tauri-apps/cli": "^2.11.4" } : {}),
       ...(pwa ? { "vite-plugin-pwa": "^1.3.0" } : {}),
@@ -235,26 +236,54 @@ export default defineConfig({
 `;
 }
 
+// Where the /api rewrite below points until the real backend URL is known.
+// .example.com is reserved (RFC 2606) and never resolves, so forgetting to
+// replace it fails loudly instead of quietly proxying to someone else's
+// server. `create-fronton doctor` flags it too.
+export const BACKEND_URL_PLACEHOLDER = "https://your-backend.example.com";
+
 // Vercel auto-detects a Vite project with zero config, but leaving package
 // manager detection to guesswork risks it reaching for npm/pnpm/yarn on a
 // project that only ever had a bun.lock committed — pinning both commands
 // keeps local dev and the deployed build using the same tool.
-export function renderVercelJson(routing = false): string {
+export function renderVercelJson(routing = false, backend?: BackonBackend): string {
   // With client-side routing, a deep link or a refresh on /about asks the
   // host for a file that isn't there. Vercel applies rewrites only after
   // the filesystem check, so this catch-all can't shadow the real assets in
   // /assets — it only catches what would otherwise 404. Same job the
   // Hostinger .htaccess does; omitted without routing, where nothing needs
   // it.
-  const rewrites = routing
-    ? `,\n  "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]`
-    : "";
-  return `{
-  "$schema": "https://openapi.vercel.sh/vercel.json",
-  "installCommand": "bun install",
-  "buildCommand": "bun run build"${rewrites}
-}
-`;
+  // Order matters: Vercel uses the first rewrite that matches, so the /api
+  // proxy has to come before the SPA catch-all, or the catch-all would
+  // swallow it and answer every API call with index.html. The proxy exists
+  // so the browser only ever talks to this project's own origin: a cookie
+  // set by a response from a different origin is dropped unless CORS
+  // credentials are configured on both sides, and same-origin needs none
+  // of that (no preflight requests either).
+  const rewrites: Array<{ source: string; destination: string }> = [];
+  if (backend) {
+    rewrites.push({ source: "/api/:path*", destination: `${BACKEND_URL_PLACEHOLDER}/:path*` });
+  }
+  if (routing) {
+    rewrites.push({ source: "/(.*)", destination: "/index.html" });
+  }
+
+  const config = {
+    $schema: "https://openapi.vercel.sh/vercel.json",
+    installCommand: "bun install",
+    buildCommand: "bun run build",
+    // Vite hashes every file under /assets, so a changed file always gets a
+    // new URL and a year-long cache can never serve stale code. Vercel sets
+    // this header on its own for some frameworks, but not for Vite.
+    headers: [
+      {
+        source: "/assets/(.*)",
+        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+      },
+    ],
+    ...(rewrites.length > 0 ? { rewrites } : {}),
+  };
+  return `${JSON.stringify(config, null, 2)}\n`;
 }
 
 export function renderGitignore(
@@ -327,7 +356,9 @@ export function renderEnvExample(backend: BackonBackend | undefined): string {
 # /api to the backon backend it found at ../${backend.name} during scaffolding
 # (see server.proxy), and requests are same-origin in most production
 # deployments too. Only set this if the frontend and backend end up
-# deployed to different origins.
+# deployed to different origins. On Vercel, set it to /api in the project's
+# environment variables so requests go through the rewrite in vercel.json
+# (see the README) and cookies stay first-party.
 VITE_API_BASE_URL=
 `;
   }
@@ -600,6 +631,22 @@ right now, just enough for the project to compile — for a real icon with \`bun
   return "";
 }
 
+// Only rendered for the Vercel deploy target: the rewrite it describes lives
+// in vercel.json, which no other target generates.
+const VERCEL_BACKEND_SECTION = `### Deploying with a backend on Vercel
+
+A frontend and a backend deployed as two Vercel projects sit on different origins, and browsers
+drop cookies set by a response from another origin unless CORS credentials are configured on both
+sides. \`vercel.json\` sidesteps that: it rewrites \`/api/*\` to your backend, so the browser only ever
+talks to this project's own origin. Two things to fill in:
+
+1. Replace \`https://your-backend.example.com\` in \`vercel.json\` with your backend's deployed URL.
+2. In this project's Vercel environment variables, set \`VITE_API_BASE_URL=/api\`.
+
+\`bun run doctor\` warns while the placeholder is still there.
+
+`;
+
 export function renderReadme(
   projectName: string,
   backend: BackonBackend | undefined,
@@ -617,7 +664,7 @@ A backon backend was found at \`../${backend.name}\` while this project was scaf
 production, set \`VITE_API_BASE_URL\` if the frontend and backend deploy to different origins;
 leave it unset for same-origin deployments.
 
-### Typed API client
+${deployTarget === "vercel" ? VERCEL_BACKEND_SECTION : ""}### Typed API client
 
 \`\`\`
 bun run sync-api

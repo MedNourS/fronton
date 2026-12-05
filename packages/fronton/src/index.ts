@@ -8,6 +8,8 @@ export { frontonCompression } from "./compression/index";
 export type { FrontonCompressionOptions } from "./compression/index";
 export { backonProxy } from "./backon/index";
 export type { BackonProxyOptions } from "./backon/index";
+export { bundleReport } from "./bundle-report/index";
+export type { BundleReportOptions, BundleAssetReport } from "./bundle-report/index";
 // compressImages/compressVideos are opt-in, unlike the three above — their
 // dependencies (sharp, fluent-ffmpeg + ffmpeg-static) are large native
 // binaries not every project needs, so create-fronton doesn't wire these
