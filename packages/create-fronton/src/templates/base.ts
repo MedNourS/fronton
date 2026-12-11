@@ -2,6 +2,7 @@ import type { BackonBackend } from "../backon-detect";
 import type { DeployTarget, NativeTarget } from "../generate";
 import { renderPwaPlugin, renderPwaSection } from "./pwa";
 import { renderRoutingSection } from "./router";
+import { renderAuthSection } from "./auth";
 
 export function renderPackageJson(
   name: string,
@@ -246,7 +247,7 @@ export const BACKEND_URL_PLACEHOLDER = "https://your-backend.example.com";
 // manager detection to guesswork risks it reaching for npm/pnpm/yarn on a
 // project that only ever had a bun.lock committed — pinning both commands
 // keeps local dev and the deployed build using the same tool.
-export function renderVercelJson(routing = false, backend?: BackonBackend): string {
+export function renderVercelJson(routing = false, backend?: BackonBackend, auth = false): string {
   // With client-side routing, a deep link or a refresh on /about asks the
   // host for a file that isn't there. Vercel applies rewrites only after
   // the filesystem check, so this catch-all can't shadow the real assets in
@@ -261,7 +262,7 @@ export function renderVercelJson(routing = false, backend?: BackonBackend): stri
   // credentials are configured on both sides, and same-origin needs none
   // of that (no preflight requests either).
   const rewrites: Array<{ source: string; destination: string }> = [];
-  if (backend) {
+  if (backend || auth) {
     rewrites.push({ source: "/api/:path*", destination: `${BACKEND_URL_PLACEHOLDER}/:path*` });
   }
   if (routing) {
@@ -653,7 +654,8 @@ export function renderReadme(
   deployTarget: DeployTarget = "vercel",
   nativeTarget: NativeTarget = "none",
   pwa = false,
-  routing = false
+  routing = false,
+  auth = false
 ): string {
   const backendSection = backend
     ? `## Backend
@@ -747,6 +749,7 @@ why it's kept off \`/client\`: importing an entry point should never oblige you 
 something.
 ${backendSection}
 ${routing ? renderRoutingSection(backend) : ""}
+${auth ? renderAuthSection(Boolean(backend), deployTarget) : ""}
 ${pwa ? renderPwaSection() : ""}
 ${renderNativeSection(nativeTarget)}
 ${renderDeploySection(deployTarget)}

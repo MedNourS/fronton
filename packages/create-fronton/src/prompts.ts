@@ -25,6 +25,7 @@ export const DEFAULT_ANSWERS: Omit<Answers, "projectName"> = {
   pwa: false,
   routing: false,
   compiler: false,
+  auth: false,
 };
 
 /**
@@ -145,6 +146,18 @@ export async function promptForAnswers(
 
   const routing = routingAnswer;
 
+  const authAnswer = overrides.auth ?? await confirm({
+    message: "Add cookie authentication? (AuthProvider + ProtectedRoute; enables routing)",
+    initialValue: false,
+  });
+
+  if (isCancel(authAnswer)) {
+    cancel("Cancelled.");
+    process.exit(1);
+  }
+
+  const auth = authAnswer;
+
   const compilerAnswer = overrides.compiler ?? await confirm({
     message: "Enable React Compiler? (auto-memoization, no hand-written memo/useCallback)",
     initialValue: false,
@@ -185,6 +198,7 @@ export async function promptForAnswers(
     pwa,
     routing,
     compiler,
+    auth,
   };
 }
 

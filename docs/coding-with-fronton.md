@@ -29,7 +29,8 @@ my-app/
     index.css
 ```
 
-`pages/`, `routes.tsx` and `lib/api.ts` only exist if you asked for routing and ran `sync-api`.
+`pages/` and `routes.tsx` exist when routing or auth is enabled. `lib/api.ts` is created by the auth
+option or by running `sync-api`.
 
 ## Commands
 
@@ -160,6 +161,25 @@ With React Compiler enabled, memoization is its job and hand-written memo is red
 the reflex is still usually wrong: `memo` on a component taking a callback or object prop
 re-renders anyway, because a fresh reference fails the shallow compare. Reach for these when a
 profile says to.
+
+## Cookie authentication
+
+`--auth` enables routing and generates `src/lib/auth.tsx` plus
+`src/components/shared/ProtectedRoute.tsx`. `AuthProvider` is mounted inside `BrowserRouter`;
+`useAuth()` exposes `user`, `login`, `register`, `logout`, and `loading` (and an `error` field).
+Wrap route elements declaratively:
+
+```tsx
+{ path: "/account", element: <ProtectedRoute><Account /></ProtectedRoute> }
+```
+
+The starter calls `/auth/me`, `/auth/login`, `/auth/register`, and `/auth/logout`; change those paths
+to match your backend. Requests include cookies. The generated API helper is local until `sync-api`
+runs, after which the synced client exports the same request helper.
+
+With a detected backend, `/api` is proxied during development. For Vercel production, replace the
+backend URL placeholder in `vercel.json` and set `VITE_API_BASE_URL=/api`. Other hosts need their own
+same-origin `/api/*` reverse proxy and the same environment variable.
 
 ## Talking to backon
 
