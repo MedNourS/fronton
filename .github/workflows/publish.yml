@@ -1,0 +1,64 @@
+name: Publish packages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - packages/fronton/package.json
+      - packages/create-fronton/package.json
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-publish-main
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Detect package version bumps
+        id: versions
+        env:
+          BEFORE_REVISION: ${{ github.event.before }}
+          AFTER_REVISION: ${{ github.sha }}
+        run: |
+          packages="$(bun scripts/package-version-bumps.ts "$BEFORE_REVISION" "$AFTER_REVISION")"
+          echo "packages=$packages" >> "$GITHUB_OUTPUT"
+
+      - name: Install dependencies
+        if: steps.versions.outputs.packages != '[]'
+        run: bun install --frozen-lockfile
+
+      - name: Check workspace
+        if: steps.versions.outputs.packages != '[]'
+        run: bun run check
+
+      - name: Publish bumped packages
+        if: steps.versions.outputs.packages != '[]'
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+          PACKAGES: ${{ steps.versions.outputs.packages }}
+        run: |
+          if [[ -z "$NPM_TOKEN" ]]; then
+            echo "::error::Add an npm publish token as the repository Actions secret NPM_TOKEN."
+            exit 1
+          fi
+
+          umask 077
+          printf '//registry.npmjs.org/:_authToken=%s\n' "$NPM_TOKEN" > "$HOME/.npmrc"
+          trap 'rm -f "$HOME/.npmrc"' EXIT
+
+          for package in $(bun -e 'for (const name of JSON.parse(process.env.PACKAGES)) console.log(name)'); do
+            echo "Publishing packages/$package"
+            (cd "packages/$package" && bun publish --access public --ignore-scripts --tolerate-republish)
+          done

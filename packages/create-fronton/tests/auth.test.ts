@@ -31,7 +31,11 @@ describe("cookie auth scaffolding", () => {
     expect(await readFile(join(root, "src/components/shared/ProtectedRoute.tsx"), "utf-8")).toContain(
       'from "react-router"'
     );
-    expect(await readFile(join(root, "src/lib/api.ts"), "utf-8")).toContain('credentials: init?.credentials ?? "include"');
+    const apiClient = await readFile(join(root, "src/lib/api.ts"), "utf-8");
+    expect(apiClient).toContain('credentials: init?.credentials ?? "include"');
+    expect(apiClient).toContain("if (!res.ok)");
+    expect(apiClient).toContain('typeof errorValue.message === "string"');
+    expect(apiClient).toContain("await res.text()");
     const packageJson = JSON.parse(await readFile(join(root, "package.json"), "utf-8"));
     expect(packageJson.dependencies["@mednours/backon"]).toBeUndefined();
     expect(JSON.parse(await readFile(join(root, "vercel.json"), "utf-8")).rewrites).toContainEqual({

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.0
+
+- `sync-api` now inlines generated Backon controller schemas as local TypeScript aliases, including array responses, so the copied client typechecks without the backend or Zod installed. Unsupported schema expressions and missing controller declarations fail with a specific error instead of leaving a broken backend import.
+- Added a Tasks tab to `bun run studio`: it lists package scripts, streams output, reports exit status, and stops running tasks (including their child processes) on request or when the TUI exits. The non-interactive Studio menu can run scripts too.
+- Auth API requests now reject non-2xx responses with the backend's error message when available, while allowing successful empty responses such as 204 logout responses.
+- Added automatic publishing on `main` when a published package version changes. The workflow checks the workspace and publishes only bumped packages; manual releases use `bun publish`.
+
 ## 0.10.0
 
 - Added opt-in cookie authentication with `--auth` and a default-off prompt. It generates an `AuthProvider`/`useAuth()`, a declarative `ProtectedRoute`, and an API request helper that sends cookies; auth enables routing automatically. The generated Vercel config includes the same-origin `/api/*` rewrite, and the README documents the expected auth endpoints and production `VITE_API_BASE_URL=/api` setting.

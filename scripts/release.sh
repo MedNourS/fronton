@@ -53,4 +53,4 @@ if [[ "$CONFIRM" != "y" && "$CONFIRM" != "Y" ]]; then
   exit 1
 fi
 
-bunx npm publish --access public
+bun publish --access public

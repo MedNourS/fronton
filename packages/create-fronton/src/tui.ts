@@ -1,10 +1,27 @@
+import { spawn } from "node:child_process";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { emitKeypressEvents, type Key } from "node:readline";
 import type { BackonBackend } from "./backon-detect";
 import type { Check } from "./doctor";
 
-export type FrontonTab = "pages" | "components" | "doctor";
+export type FrontonTab = "pages" | "components" | "doctor" | "tasks";
+
+export interface ProjectTask {
+  name: string;
+  command: string;
+}
+
+export interface ProjectTaskResult {
+  exitCode: number | null;
+  signal: string | null;
+  error?: Error;
+}
+
+export interface ProjectTaskProcess {
+  done: Promise<ProjectTaskResult>;
+  stop: () => Promise<void>;
+}
 
 export interface RouteEntrySummary {
   path: string;
@@ -28,12 +45,15 @@ export interface FrontonSnapshot {
   hasVercelPlaceholder: boolean;
   checks: Check[];
   healthy: boolean;
+  tasks: ProjectTask[];
 }
 
 export interface FrontonTuiState {
   tab: FrontonTab;
   selectedIndex: number;
   statusMessage?: string;
+  runningTask?: string;
+  taskOutput?: string[];
 }
 
 export interface FrontonTuiActions {
@@ -42,6 +62,7 @@ export interface FrontonTuiActions {
   addComponent: () => Promise<string | void>;
   syncApi: () => Promise<string | void>;
   setVercelBackendUrl: () => Promise<string | void>;
+  startTask: (name: string, onOutput: (chunk: string) => void) => ProjectTaskProcess;
 }
 
 const ANSI_RESET = "\x1b[0m";
@@ -122,10 +143,73 @@ export async function readProjectName(cwd: string): Promise<string> {
   }
 }
 
+export async function listProjectTasks(cwd: string): Promise<ProjectTask[]> {
+  const pkg: unknown = JSON.parse(await readFile(join(cwd, "package.json"), "utf-8"));
+  if (typeof pkg !== "object" || pkg === null || !("scripts" in pkg) || typeof pkg.scripts !== "object" || pkg.scripts === null) {
+    return [];
+  }
+  return Object.entries(pkg.scripts)
+    .filter((entry): entry is [string, string] => typeof entry[1] === "string")
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([name]) => ({ name, command: `bun run ${name}` }));
+}
+
+export function startProjectTask(
+  cwd: string,
+  name: string,
+  onOutput: (chunk: string) => void
+): ProjectTaskProcess {
+  const child = spawn("bun", ["run", name], {
+    cwd,
+    detached: process.platform !== "win32",
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let spawnError: Error | undefined;
+  child.stdout.setEncoding("utf8").on("data", onOutput);
+  child.stderr.setEncoding("utf8").on("data", onOutput);
+  child.on("error", (error) => {
+    spawnError = error;
+  });
+
+  const done = new Promise<ProjectTaskResult>((resolve) => {
+    child.on("close", (exitCode, signal) => resolve({ exitCode, signal, error: spawnError }));
+  });
+
+  let stopPromise: Promise<void> | undefined;
+  const stop = (): Promise<void> => {
+    if (stopPromise) return stopPromise;
+    stopPromise = (async () => {
+      if (child.exitCode !== null || child.signalCode !== null) return;
+      try {
+        if (child.pid && process.platform !== "win32") process.kill(-child.pid, "SIGINT");
+        else child.kill("SIGINT");
+      } catch {
+        child.kill("SIGINT");
+      }
+
+      const timeout = setTimeout(() => {
+        try {
+          if (child.pid && process.platform !== "win32") process.kill(-child.pid, "SIGKILL");
+          else child.kill("SIGKILL");
+        } catch {
+          child.kill("SIGKILL");
+        }
+      }, 3000);
+      timeout.unref();
+      await done;
+      clearTimeout(timeout);
+    })();
+    return stopPromise;
+  };
+
+  return { done, stop };
+}
+
 export function itemCountForTab(snapshot: FrontonSnapshot, tab: FrontonTab): number {
   if (tab === "pages") return snapshot.pages.length;
   if (tab === "components") return snapshot.components.length;
-  return snapshot.checks.length;
+  if (tab === "doctor") return snapshot.checks.length;
+  return snapshot.tasks.length;
 }
 
 export function clampSelection(snapshot: FrontonSnapshot, state: FrontonTuiState): FrontonTuiState {
@@ -134,7 +218,7 @@ export function clampSelection(snapshot: FrontonSnapshot, state: FrontonTuiState
   return selectedIndex === state.selectedIndex ? state : { ...state, selectedIndex };
 }
 
-const TABS: FrontonTab[] = ["pages", "components", "doctor"];
+const TABS: FrontonTab[] = ["pages", "components", "doctor", "tasks"];
 
 export function nextTab(current: FrontonTab, delta: 1 | -1): FrontonTab {
   const idx = TABS.indexOf(current);
@@ -159,6 +243,7 @@ export function renderFrontonTuiFrame(snapshot: FrontonSnapshot, rawState: Front
     tabPill("pages", `1 Pages (${snapshot.pages.length})`),
     tabPill("components", `2 Components (${snapshot.components.length})`),
     tabPill("doctor", `3 Doctor (${warnCount} warn)`),
+    tabPill("tasks", `4 Tasks (${snapshot.tasks.length})`),
   ].join("  ");
   const rule = `${ANSI_DIM}${"─".repeat(cols)}${ANSI_RESET}`;
 
@@ -210,7 +295,7 @@ export function renderFrontonTuiFrame(snapshot: FrontonSnapshot, rawState: Front
         );
       }
     }
-  } else {
+  } else if (state.tab === "doctor") {
     snapshot.checks.forEach((chk, i) => {
       const selected = i === state.selectedIndex;
       const prefix = selected ? `${ANSI_CYAN}▸${ANSI_RESET} ` : "  ";
@@ -234,9 +319,32 @@ export function renderFrontonTuiFrame(snapshot: FrontonSnapshot, rawState: Front
           : `${ANSI_DIM}No sibling backon backend detected.${ANSI_RESET}`
       );
     }
+  } else {
+    if (snapshot.tasks.length === 0) {
+      leftLines.push(`${ANSI_DIM}(no package scripts)${ANSI_RESET}`);
+      rightLines.push("No scripts are declared in package.json.");
+    } else {
+      snapshot.tasks.forEach((task, i) => {
+        const selected = i === state.selectedIndex;
+        const marker = state.runningTask === task.name ? `${ANSI_YELLOW}●${ANSI_RESET}` : " ";
+        const prefix = selected ? `${ANSI_CYAN}▸${ANSI_RESET} ` : "  ";
+        leftLines.push(`${selected ? ANSI_BOLD : ""}${prefix}${marker} ${task.name}${ANSI_RESET}`);
+      });
+      const active = snapshot.tasks[state.selectedIndex];
+      if (active) {
+        rightLines.push(
+          `${ANSI_BOLD}${active.name}${ANSI_RESET}`,
+          "",
+          `Command: ${active.command}`,
+          state.runningTask === active.name ? `${ANSI_YELLOW}Running…${ANSI_RESET}` : "Press [enter] to run.",
+          "",
+          ...(state.taskOutput ?? []).slice(-Math.max(1, bodyRowsFor(height) - 5))
+        );
+      }
+    }
   }
 
-  const bodyRows = Math.max(6, rows - 6);
+  const bodyRows = bodyRowsFor(rows);
   const body: string[] = [];
   for (let r = 0; r < bodyRows; r++) {
     const l = padOrTruncate(leftLines[r] ?? "", leftWidth);
@@ -249,12 +357,20 @@ export function renderFrontonTuiFrame(snapshot: FrontonSnapshot, rawState: Front
       ? "[a] Add page  [s] Sync API  [r] Refresh"
       : state.tab === "components"
         ? "[a] Add component  [s] Sync API  [r] Refresh"
-        : "[s] Sync API  [v] Set Vercel backend URL  [r] Re-run doctor";
+        : state.tab === "doctor"
+          ? "[s] Sync API  [v] Set Vercel backend URL  [r] Re-run doctor"
+          : state.runningTask
+            ? "[enter] Run selected task  [x] Stop task  [r] Refresh"
+            : "[enter] Run selected task  [r] Refresh";
   const statusLine = state.statusMessage
     ? `${ANSI_CYAN}${state.statusMessage}${ANSI_RESET}`
-    : `${ANSI_DIM}↑/↓ Move  Tab/1-3 Switch  q Quit${ANSI_RESET}`;
+    : `${ANSI_DIM}↑/↓ Move  Tab/1-4 Switch  q Quit${ANSI_RESET}`;
 
   return [padOrTruncate(header, cols), padOrTruncate(tabBar, cols), rule, ...body, rule, `${ANSI_DIM}${shortcuts}${ANSI_RESET}\n${statusLine}`].join("\n");
+}
+
+function bodyRowsFor(height: number): number {
+  return Math.max(6, height - 6);
 }
 
 function enterAltScreen(): void {
@@ -269,6 +385,7 @@ function exitAltScreen(): void {
 export async function runFrontonStudioTui(actions: FrontonTuiActions): Promise<void> {
   let snapshot = await actions.loadSnapshot();
   let state: FrontonTuiState = { tab: "pages", selectedIndex: 0 };
+  let activeTask: ProjectTaskProcess | undefined;
 
   emitKeypressEvents(process.stdin);
   enterAltScreen();
@@ -310,6 +427,7 @@ export async function runFrontonStudioTui(actions: FrontonTuiActions): Promise<v
       const onKeypress = async (str: string, key: Key) => {
         if ((key.ctrl && key.name === "c") || key.name === "escape" || str === "q") {
           cleanup();
+          await activeTask?.stop();
           resolve();
           return;
         }
@@ -317,6 +435,7 @@ export async function runFrontonStudioTui(actions: FrontonTuiActions): Promise<v
         if (str === "1") state = clampSelection(snapshot, { tab: "pages", selectedIndex: 0 });
         else if (str === "2") state = clampSelection(snapshot, { tab: "components", selectedIndex: 0 });
         else if (str === "3") state = clampSelection(snapshot, { tab: "doctor", selectedIndex: 0 });
+        else if (str === "4") state = clampSelection(snapshot, { tab: "tasks", selectedIndex: 0 });
         else if (key.name === "tab" || key.name === "right") {
           state = clampSelection(snapshot, { tab: nextTab(state.tab, 1), selectedIndex: 0 });
         } else if (key.name === "left") {
@@ -332,6 +451,31 @@ export async function runFrontonStudioTui(actions: FrontonTuiActions): Promise<v
           await runInteractive(() => actions.syncApi());
         } else if (str === "v" && state.tab === "doctor") {
           await runInteractive(() => actions.setVercelBackendUrl());
+        } else if (str === "x" && activeTask) {
+          state = { ...state, statusMessage: `Stopping ${state.runningTask ?? "task"}…` };
+          await activeTask.stop();
+        } else if (key.name === "return" && state.tab === "tasks" && !activeTask) {
+          const task = snapshot.tasks[state.selectedIndex];
+          if (task) {
+            state = { ...state, runningTask: task.name, taskOutput: [], statusMessage: `Running ${task.command}…` };
+            const process = actions.startTask(task.name, (chunk) => {
+              const output = [...(state.taskOutput ?? []), ...chunk.replace(/\r/g, "\n").split("\n")];
+              state = { ...state, taskOutput: output.slice(-80) };
+              draw();
+            });
+            activeTask = process;
+            void process.done.then((result) => {
+              if (activeTask !== process) return;
+              activeTask = undefined;
+              const status = result.error
+                ? `Task failed: ${result.error.message}`
+                : result.exitCode === 0
+                  ? `Finished ${task.command}.`
+                  : `Task exited with ${result.exitCode ?? result.signal}.`;
+              state = { ...state, runningTask: undefined, statusMessage: status };
+              draw();
+            });
+          }
         } else if (str === "a") {
           if (state.tab === "pages") await runInteractive(() => actions.addPage());
           else if (state.tab === "components") await runInteractive(() => actions.addComponent());
@@ -344,6 +488,7 @@ export async function runFrontonStudioTui(actions: FrontonTuiActions): Promise<v
       process.stdout.on("resize", onResize);
     });
   } finally {
+    await activeTask?.stop();
     if (process.stdin.isTTY) process.stdin.setRawMode(false);
     process.stdin.pause();
     exitAltScreen();
