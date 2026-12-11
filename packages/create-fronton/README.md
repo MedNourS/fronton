@@ -274,6 +274,12 @@ note. Three things are rewritten:
 The synced file is committed rather than gitignored, unlike backon's copy: a deploy builds the
 frontend on its own, with no backend checkout next to it to regenerate from.
 
+## Studio tasks
+
+Run `bun run studio` in a generated project to open the Studio TUI. Its Tasks tab lists the
+project's package scripts, shows their output, and lets you stop a running task; the same action is
+available from Studio's non-interactive menu.
+
 ## Error boundary, linting, doctor
 
 Every generated project gets `src/components/shared/ErrorBoundary.tsx`, wrapped around the app in

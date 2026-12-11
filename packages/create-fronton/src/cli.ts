@@ -20,7 +20,14 @@ import { addPage } from "./add-page";
 import { syncApiClient } from "./sync-api";
 import { logScaffoldStart, promptForAnswers } from "./prompts";
 import { BACKEND_URL_PLACEHOLDER } from "./templates/base";
-import { listProjectComponents, parseRoutesSummary, readProjectName, runFrontonStudioTui } from "./tui";
+import {
+  listProjectComponents,
+  listProjectTasks,
+  parseRoutesSummary,
+  readProjectName,
+  runFrontonStudioTui,
+  startProjectTask,
+} from "./tui";
 
 async function runSyncApi(): Promise<void> {
   intro("create-fronton sync-api");
@@ -113,11 +120,12 @@ async function promptSetVercelBackendUrl(cwd: string): Promise<string | void> {
 async function runStudioCommand(): Promise<void> {
   const cwd = process.cwd();
   const loadSnapshot = async () => {
-    const [projectName, backend, components, doctorReport] = await Promise.all([
+    const [projectName, backend, components, doctorReport, tasks] = await Promise.all([
       readProjectName(cwd),
       detectBackonBackend(cwd),
       listProjectComponents(cwd),
       runDoctor(cwd),
+      listProjectTasks(cwd),
     ]);
     let routingEnabled = false;
     let pages: ReturnType<typeof parseRoutesSummary> = [];
@@ -145,6 +153,7 @@ async function runStudioCommand(): Promise<void> {
       hasVercelPlaceholder,
       checks: doctorReport.checks,
       healthy: doctorReport.healthy,
+      tasks,
     };
   };
 
@@ -175,6 +184,14 @@ async function runStudioCommand(): Promise<void> {
     return `Synced ${res.exports.length} endpoint(s) from ../${res.backend.name}`;
   };
 
+  const interactiveRunTask = async (name: string) => {
+    const task = startProjectTask(cwd, name, (chunk) => process.stdout.write(chunk));
+    const result = await task.done;
+    if (result.error) throw result.error;
+    if (result.exitCode !== 0) throw new Error(`\`bun run ${name}\` exited with ${result.exitCode ?? result.signal}.`);
+    return `Finished bun run ${name}.`;
+  };
+
   if (process.stdin.isTTY && process.stdout.isTTY) {
     await runFrontonStudioTui({
       loadSnapshot,
@@ -182,6 +199,7 @@ async function runStudioCommand(): Promise<void> {
       addComponent: interactiveAddComponent,
       syncApi: interactiveSyncApi,
       setVercelBackendUrl: () => promptSetVercelBackendUrl(cwd),
+      startTask: (name, onOutput) => startProjectTask(cwd, name, onOutput),
     });
     return;
   }
@@ -196,6 +214,7 @@ async function runStudioCommand(): Promise<void> {
         { value: "add-component", label: "Add a component" },
         { value: "sync-api", label: "Sync API client from backon" },
         { value: "doctor", label: "Run doctor checks" },
+        { value: "task", label: "Run a package script" },
         { value: "vercel", label: "Set Vercel backend URL" },
         { value: "exit", label: "Exit" },
       ],
@@ -205,6 +224,16 @@ async function runStudioCommand(): Promise<void> {
     else if (action === "add-component") await interactiveAddComponent();
     else if (action === "sync-api") await interactiveSyncApi();
     else if (action === "doctor") await runDoctorCommand();
+    else if (action === "task") {
+      if (snap.tasks.length === 0) log.info("No package scripts found.");
+      else {
+        const name = await select({
+          message: "Choose a package script",
+          options: snap.tasks.map((task) => ({ value: task.name, label: `${task.name} — ${task.command}` })),
+        });
+        if (!isCancel(name)) await interactiveRunTask(name);
+      }
+    }
     else if (action === "vercel") await promptSetVercelBackendUrl(cwd);
     const cont = await confirm({ message: "Continue in studio?", initialValue: true });
     if (isCancel(cont) || !cont) break;

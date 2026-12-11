@@ -8,7 +8,19 @@ export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T
     ...init,
     credentials: init?.credentials ?? "include",
   });
-  return res.json() as Promise<T>;
+  if (!res.ok) {
+    const body: unknown = await res.json().catch(() => undefined);
+    const errorValue =
+      typeof body === "object" && body !== null && "error" in body ? body.error : undefined;
+    const message =
+      typeof errorValue === "object" && errorValue !== null && "message" in errorValue &&
+      typeof errorValue.message === "string"
+        ? errorValue.message
+        : "Request failed with status " + res.status;
+    throw new Error(message);
+  }
+  const responseText = await res.text();
+  return responseText ? (JSON.parse(responseText) as T) : (undefined as T);
 }
 `;
 }
