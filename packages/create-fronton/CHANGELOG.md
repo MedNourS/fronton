@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.0
+
+- Added opt-in cookie authentication with `--auth` and a default-off prompt. It generates an `AuthProvider`/`useAuth()`, a declarative `ProtectedRoute`, and an API request helper that sends cookies; auth enables routing automatically. The generated Vercel config includes the same-origin `/api/*` rewrite, and the README documents the expected auth endpoints and production `VITE_API_BASE_URL=/api` setting.
+- Synced API clients now export their standalone request helper as `apiRequest`, preserving response generics (including array responses) and letting generated auth code use the synced client without backend imports. Generated-client typechecking is covered with an array route and an unschematized route in a frontend-only project.
+
 ## 0.8.0
 
 - Added a flag for every scaffold question: `--routing`, `--pwa`, `--compiler` (each with a `--no-` form), `--deploy=vercel|hostinger|other`, `--native=none|capacitor|tauri`, `--description=<text>`. A flag answers its own question and skips that prompt; `--yes` answers everything left with the default. This closes a real gap in 0.7.0: `--yes` alone took the defaults for everything, and routing defaults to off, so there was no way at all to scaffold a routed project without a TTY — any CI job or script that wanted one had to bypass the CLI and call `generateProject()` directly. Found while using the CLI for real rather than by reading it.

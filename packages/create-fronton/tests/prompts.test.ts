@@ -12,6 +12,7 @@ describe("promptForAnswers with --yes", () => {
   it("scaffolds nothing opinionated by default — no native wrapper", () => {
     expect(DEFAULT_ANSWERS.nativeTarget).toBe("none");
     expect(DEFAULT_ANSWERS.deployTarget).toBe("vercel");
+    expect(DEFAULT_ANSWERS.auth).toBe(false);
   });
 
   it("requires a project name, since there's nobody to ask for one", async () => {

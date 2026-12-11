@@ -63,6 +63,9 @@ export function parseFlags(argv: string[]): ParsedFlags {
       case "compiler":
         overrides.compiler = on;
         break;
+      case "auth":
+        overrides.auth = on;
+        break;
       case "description":
         overrides.siteDescription = rawValue;
         break;
@@ -82,7 +85,7 @@ export function parseFlags(argv: string[]): ParsedFlags {
       }
       default:
         throw new Error(
-          `Unknown flag "${arg}". Available: --yes, --routing, --pwa, --compiler (each with a --no- form), --deploy=<${DEPLOY_TARGETS.join("|")}>, --native=<${NATIVE_TARGETS.join("|")}>, --description=<text>.`
+          `Unknown flag "${arg}". Available: --yes, --routing, --pwa, --compiler, --auth (each with a --no- form), --deploy=<${DEPLOY_TARGETS.join("|")}>, --native=<${NATIVE_TARGETS.join("|")}>, --description=<text>.`
         );
     }
   }

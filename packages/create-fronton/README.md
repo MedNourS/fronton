@@ -44,11 +44,12 @@ Every question also has a flag, so a project can be scaffolded with no prompt at
 
 ```
 bunx create-fronton my-app --yes --routing --pwa
+bunx create-fronton my-app --yes --auth
 bunx create-fronton my-app --yes --deploy=hostinger --native=tauri --description="A thing"
 bunx create-fronton my-app --routing          # answer routing, still be asked the rest
 ```
 
-`--routing`, `--pwa` and `--compiler` each have a `--no-` form; `--deploy` takes
+`--routing`, `--pwa`, `--compiler` and `--auth` each have a `--no-` form; `--deploy` takes
 `vercel|hostinger|other` and `--native` takes `none|capacitor|tauri`. A flag answers its own
 question; `--yes` answers everything left with the default. A project name is required whenever
 `--yes` is used, since there's nothing to prompt.
@@ -224,6 +225,22 @@ separate chunks, and a first paint loads the landed route's chunk alone.
 Routing also adds an SPA fallback rewrite to `vercel.json`, without which a refresh or a shared deep
 link on `/about` 404s. (Vercel applies rewrites after the filesystem check, so it can't shadow the
 hashed assets.) The Hostinger `.htaccess` already did this job.
+
+## Cookie authentication
+
+Opt in with `--auth` or answer yes to the cookie-auth prompt. Auth enables routing if it was not
+selected separately, mounts an `AuthProvider` inside `BrowserRouter`, and generates `useAuth()` with
+`user`, `login`, `register`, `logout`, and `loading` (and an `error` field). The generated
+`ProtectedRoute` uses react-router's declarative components; wrap any route element with it in
+`src/routes.tsx`.
+
+The starter expects `/auth/me`, `/auth/login`, `/auth/register`, and `/auth/logout` endpoints, with
+JSON request/response bodies; adjust these paths to match the backend. Requests include cookies.
+When a sibling backon backend is detected, `/api` is proxied during development. For Vercel
+production, replace the reserved backend URL in `vercel.json` and set `VITE_API_BASE_URL=/api`; on
+other hosts, configure a same-origin `/api/*` reverse proxy and set the same environment variable.
+The API helper is generated locally so an auth scaffold typechecks before `sync-api` has run, and
+the synced client exports that same request helper for auth to use afterward.
 
 ## Typed API client (`sync-api`)
 

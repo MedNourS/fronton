@@ -19,6 +19,7 @@ import { renderCapacitorConfig, renderMobileWorkflow } from "./templates/mobile"
 import { PWA_ICON_192_BASE64, PWA_ICON_512_BASE64 } from "./templates/pwa";
 import { renderMainTsxWithRouter, renderNotFoundPage, renderRoutesTsx } from "./templates/router";
 import { renderErrorBoundary, renderOxlintConfig } from "./templates/quality";
+import { renderAuthApiClient, renderAuthProvider, renderProtectedRoute } from "./templates/auth";
 import {
   ICON_PNG_BASE64,
   renderBuildRs,
@@ -109,6 +110,11 @@ export interface Answers {
    * component, buying fewer re-renders rather than a smaller bundle.
    */
   compiler?: boolean;
+  /**
+   * Opt-in cookie-auth helpers. Authentication needs React Router, so this
+   * also enables routing when the caller hasn't enabled it separately.
+   */
+  auth?: boolean;
 }
 
 async function write(path: string, contents: string | Buffer): Promise<void> {
@@ -161,6 +167,8 @@ export interface GenerateResult {
   routing: boolean;
   /** Whether React Compiler was wired into vite.config.ts. */
   compiler: boolean;
+  /** Whether cookie-auth scaffolding was generated. */
+  auth: boolean;
 }
 
 /**
@@ -190,7 +198,8 @@ export async function generateProject(answers: Answers, cwd: string = process.cw
   // See Answers.pwa: a native wrapper already ships its own assets locally,
   // so the two are mutually exclusive by construction, not by prompt order.
   const pwa = (answers.pwa ?? false) && nativeTarget === "none";
-  const routing = answers.routing ?? false;
+  const auth = answers.auth ?? false;
+  const routing = (answers.routing ?? false) || auth;
   const compiler = answers.compiler ?? false;
 
   await ensureSafeToWrite(root);
@@ -208,7 +217,7 @@ export async function generateProject(answers: Answers, cwd: string = process.cw
     // mounts the router instead of App directly — same content either way.
     ...(routing
       ? ([
-          [join(root, "src/main.tsx"), renderMainTsxWithRouter()],
+          [join(root, "src/main.tsx"), renderMainTsxWithRouter(auth)],
           [join(root, "src/routes.tsx"), renderRoutesTsx()],
           [join(root, "src/pages/Home.tsx"), renderAppTsx(backend, true)],
           [join(root, "src/pages/NotFound.tsx"), renderNotFoundPage()],
@@ -223,12 +232,19 @@ export async function generateProject(answers: Answers, cwd: string = process.cw
     // also covers a lazily-imported route chunk that no longer exists,
     // which is what a deploy does to an already-open tab.
     [join(root, "src/components/shared/ErrorBoundary.tsx"), renderErrorBoundary()],
+    ...(auth
+      ? ([
+          [join(root, "src/lib/api.ts"), renderAuthApiClient()],
+          [join(root, "src/lib/auth.tsx"), renderAuthProvider()],
+          [join(root, "src/components/shared/ProtectedRoute.tsx"), renderProtectedRoute()],
+        ] as Array<[string, string | Buffer]>)
+      : []),
     [join(root, ".oxlintrc.json"), renderOxlintConfig()],
-    [join(root, "README.md"), renderReadme(packageName, backend, deployTarget, nativeTarget, pwa, routing)],
+    [join(root, "README.md"), renderReadme(packageName, backend, deployTarget, nativeTarget, pwa, routing, auth)],
   ];
 
   if (deployTarget === "vercel") {
-    files.push([join(root, "vercel.json"), renderVercelJson(routing, backend)]);
+    files.push([join(root, "vercel.json"), renderVercelJson(routing, backend, auth)]);
   } else if (deployTarget === "hostinger") {
     // Lives in public/ so Vite copies it to dist/ verbatim on build — same
     // "files Vite copies straight through, untouched by Rollup" mechanism
@@ -270,5 +286,5 @@ export async function generateProject(answers: Answers, cwd: string = process.cw
     filesWritten.push(path);
   }
 
-  return { root, filesWritten, backend, pwa, routing, compiler };
+  return { root, filesWritten, backend, pwa, routing, compiler, auth };
 }

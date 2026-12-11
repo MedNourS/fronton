@@ -16,7 +16,7 @@ describe("parseFlags", () => {
     expect(parseFlags([]).skipPrompts).toBe(false);
   });
 
-  it.each(["routing", "pwa", "compiler"] as const)("toggles --%s and --no-%s", (flag) => {
+  it.each(["routing", "pwa", "compiler", "auth"] as const)("toggles --%s and --no-%s", (flag) => {
     expect(parseFlags([`--${flag}`]).overrides[flag]).toBe(true);
     expect(parseFlags([`--no-${flag}`]).overrides[flag]).toBe(false);
     // Absent is undefined, not false — that's what makes a prompt still run.
@@ -56,7 +56,7 @@ describe("flags with --yes", () => {
 
   it("carries every scaffold answer at once", async () => {
     const { overrides, skipPrompts, positional } = parseFlags([
-      "my-app", "--yes", "--routing", "--pwa", "--compiler", "--deploy=hostinger", "--description=Hi",
+      "my-app", "--yes", "--routing", "--pwa", "--compiler", "--auth", "--deploy=hostinger", "--description=Hi",
     ]);
     expect(await promptForAnswers(positional, skipPrompts, overrides)).toEqual({
       projectName: "my-app",
@@ -66,6 +66,7 @@ describe("flags with --yes", () => {
       pwa: true,
       routing: true,
       compiler: true,
+      auth: true,
     });
   });
 

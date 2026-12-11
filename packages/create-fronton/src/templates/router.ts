@@ -60,11 +60,12 @@ export const routes: RouteObject[] = [
 `;
 }
 
-export function renderMainTsxWithRouter(): string {
+export function renderMainTsxWithRouter(auth = false): string {
   return `import { StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, useRoutes } from "react-router";
 import { ErrorBoundary } from "./components/shared/ErrorBoundary";
+${auth ? 'import { AuthProvider } from "./lib/auth";\n' : ""}\
 import { routes } from "./routes";
 import "./index.css";
 
@@ -75,6 +76,7 @@ function App() {
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <BrowserRouter>
+${auth ? "      <AuthProvider>\n" : ""}\
       {/* ErrorBoundary sits outside Suspense so it catches a route chunk
           that fails to load, not just an error thrown once one renders.
           That case is routine: deploying replaces the hashed chunk files,
@@ -89,6 +91,7 @@ createRoot(document.getElementById("root")!).render(
           <App />
         </Suspense>
       </ErrorBoundary>
+${auth ? "      </AuthProvider>\n" : ""}\
     </BrowserRouter>
   </StrictMode>
 );
