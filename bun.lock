@@ -11,7 +11,7 @@
     },
     "packages/create-fronton": {
       "name": "create-fronton",
-      "version": "0.11.0",
+      "version": "0.11.1",
       "bin": {
         "create-fronton": "./dist/cli.js",
       },

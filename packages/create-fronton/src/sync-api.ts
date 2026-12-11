@@ -27,7 +27,10 @@ type SchemaType = string;
 class SchemaTypeParser {
   private index = 0;
 
-  constructor(private readonly source: string) {}
+  constructor(
+    private readonly source: string,
+    private readonly resolveSchema: (name: string) => SchemaType
+  ) {}
 
   parse(): SchemaType {
     const type = this.parseSchema();
@@ -103,7 +106,8 @@ class SchemaTypeParser {
 
   private parseBase(): SchemaType {
     this.skipWhitespace();
-    this.expect("z");
+    const namespace = this.readIdentifier();
+    if (namespace !== "z") return this.resolveSchema(namespace);
     this.expect(".");
     const name = this.readIdentifier();
     if (name === "object") return this.parseObject();
@@ -290,7 +294,8 @@ class SchemaTypeParser {
 }
 
 function schemaDeclaration(controllerSource: string, schemaName: string): string | undefined {
-  const marker = new RegExp(`\\bexport\\s+const\\s+${schemaName}\\s*=`);
+  const escapedName = schemaName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const marker = new RegExp(`\\b(?:export\\s+)?const\\s+${escapedName}\\s*=`);
   const match = marker.exec(controllerSource);
   if (!match) return undefined;
   let index = match.index + match[0].length;
@@ -309,6 +314,23 @@ function schemaDeclaration(controllerSource: string, schemaName: string): string
   return undefined;
 }
 
+function schemaType(
+  controllerSource: string,
+  schemaName: string,
+  references: string[] = []
+): SchemaType {
+  if (references.includes(schemaName)) {
+    throw new Error(`Circular schema reference: ${[...references, schemaName].join(" -> ")}.`);
+  }
+  const declaration = schemaDeclaration(controllerSource, schemaName);
+  if (!declaration) throw new Error(`Could not find generated schema "${schemaName}" in the controller.`);
+
+  const nextReferences = [...references, schemaName];
+  return new SchemaTypeParser(declaration, (referencedName) =>
+    schemaType(controllerSource, referencedName, nextReferences)
+  ).parse();
+}
+
 function responseTypesFor(source: string, controllerSources: Record<string, string>): { code: string; notes: string[] } {
   const imports = Array.from(source.matchAll(SCHEMA_IMPORT));
   if (imports.length === 0) return { code: source, notes: [] };
@@ -324,12 +346,8 @@ function responseTypesFor(source: string, controllerSources: Record<string, stri
       const [schemaName, alias] = specifier.split(/\s+as\s+/);
       if (!schemaName) continue;
       const localName = alias ?? schemaName;
-      const declaration = schemaDeclaration(controllerSource, schemaName);
-      if (!declaration) {
-        throw new Error(`Could not find generated schema "${schemaName}" in the ${route} controller.`);
-      }
       try {
-        const type = new SchemaTypeParser(declaration).parse();
+        const type = schemaType(controllerSource, schemaName);
         const existing = types.get(localName);
         if (existing !== undefined && existing !== type) {
           throw new Error(`Multiple imported schemas named "${localName}" have different types.`);
