@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.1
+
+- `sync-api` resolves generated controller schema aliases and nested schema references when inlining types, allowing clients generated from Backon's auth scaffold to sync without importing backend files or Zod. Circular schema references fail with a clear error.
+
 ## 0.11.0
 
 - `sync-api` now inlines generated Backon controller schemas as local TypeScript aliases, including array responses, so the copied client typechecks without the backend or Zod installed. Unsupported schema expressions and missing controller declarations fail with a specific error instead of leaving a broken backend import.
